@@ -318,11 +318,17 @@
           <!-- 5. Start-kaarten & QR-codes -->
           <div class="card">
             <h2 class="no-print">
-              <span>5. Start-kaarten & QR-codes voor de groepen</span>
-              <button class="btn btn-primary btn-sm" onclick="window.print()">🖨️ Print Start-kaarten</button>
+              <span>5. Start-kaarten &amp; QR-codes voor de groepen</span>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                <select id="qr-mode-select" style="padding:6px 10px;border:1px solid var(--border);border-radius:7px;font-size:12.5px;font-weight:600;">
+                  <option value="traccar">📱 Traccar App QR (scan direct in Traccar Instellingen)</option>
+                  <option value="join">🌐 Mobiele Instructiepagina QR (/join/...)</option>
+                </select>
+                <button class="btn btn-primary btn-sm" onclick="window.print()">🖨️ Print Start-kaarten</button>
+              </div>
             </h2>
-            <p class="muted no-print" style="margin-top:0;">
-              Elke groep scant bij de start zijn eigen QR-code. Ze krijgen dan een simpele Nederlandse pagina met 1-klik kopieerknoppen voor Traccar Client én een test-/noodknop. Groene kaarten hebben al een eerste GPS-ping gestuurd!
+            <p class="muted no-print" id="qr-mode-help" style="margin-top:0;">
+              <strong>Traccar App QR:</strong> laat scouts in de <strong>Traccar Client</strong> app naar <em>Instellingen → QR scannen</em> gaan. Server-URL, Groeps-ID, interval (60s), afstand (50m), nauwkeurigheid (Hoog) en offline buffering (AAN) worden dan in 1 seconde automatisch ingevuld! Groene kaarten hebben al een eerste GPS-ping gestuurd.
             </p>
             <div class="qr-grid" id="qr-grid"></div>
           </div>

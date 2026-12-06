@@ -870,9 +870,24 @@ function renderSetupView() {
   updateUrlPreviews();
 }
 
+function buildTraccarConfigUrl(baseUrl, trackerId, isBike = false) {
+  const interval = isBike ? 30 : 60;
+  const distance = 50;
+  return `${baseUrl}/osmand?id=${encodeURIComponent(trackerId)}&accuracy=high&distance=${distance}&interval=${interval}&buffer=true`;
+}
+
 function renderQrCards(overrideBaseUrl = null) {
   const grid = document.getElementById('qr-grid');
   const baseUrl = overrideBaseUrl || getBasePublicUrl();
+  const mode = document.getElementById('qr-mode-select')?.value || 'traccar';
+  const helpEl = document.getElementById('qr-mode-help');
+  if (helpEl) {
+    helpEl.innerHTML =
+      mode === 'traccar'
+        ? '<strong>Traccar App QR:</strong> laat scouts in de <strong>Traccar Client</strong> app naar <em>Instellingen → QR scannen</em> gaan. Server-URL, Groeps-ID, interval (60s), afstand (50m), nauwkeurigheid (Hoog) en offline buffering (AAN) worden in 1 seconde automatisch ingevuld! Groene kaarten hebben al een eerste GPS-ping gestuurd.'
+        : '<strong>Mobiele Instructiepagina QR:</strong> opent de mobiele uitlegpagina (<code>/join/...</code>) in de gewone telefooncamera met Play Store / App Store links, 1-klik kopieerknoppen en een handmatige nood-check-in knop.';
+  }
+
   const trackers = [
     ...(appState.bikes || []).map((b) => ({ ...b, isBike: true })),
     ...(appState.groups || []).map((g) => ({ ...g, isBike: false })),
@@ -880,13 +895,16 @@ function renderQrCards(overrideBaseUrl = null) {
 
   grid.innerHTML = trackers
     .map((g) => {
-      const joinUrl = `${baseUrl}/join/${encodeURIComponent(g.id)}`;
+      const qrPayload =
+        mode === 'traccar'
+          ? buildTraccarConfigUrl(baseUrl, g.id, g.isBike)
+          : `${baseUrl}/join/${encodeURIComponent(g.id)}`;
       const connected = g.pointCount > 0;
       let qrHtml = '';
       if (typeof window.qrcode === 'function') {
         try {
           const qr = window.qrcode(0, 'L');
-          qr.addData(joinUrl);
+          qr.addData(qrPayload);
           qr.make();
           qrHtml = qr.createSvgTag({ cellSize: 4, margin: 16, scalable: true });
         } catch {
@@ -896,13 +914,18 @@ function renderQrCards(overrideBaseUrl = null) {
         qrHtml = `<span class="muted">Open link</span>`;
       }
 
+      const subtitle =
+        mode === 'traccar'
+          ? `Scan in <strong>Traccar Client</strong><br/>(Instellingen → QR • ${g.isBike ? '30s' : '60s'} / 50m / buffer AAN)`
+          : `Scan met telefooncamera<br/><strong>${escapeHtml(baseUrl)}/join/${escapeHtml(g.id)}</strong>`;
+
       return `
         <div class="qr-card ${connected ? 'connected' : ''}" ${g.isBike ? 'style="border-color:#a855f7;"' : ''}>
           <div class="qr-card-title">${g.isBike ? '🚲 ' : ''}${escapeHtml(g.name)}</div>
           <div class="qr-card-id">ID: ${escapeHtml(g.id)}</div>
           <div class="qr-box">${qrHtml}</div>
           <div style="font-size:11px;color:#475569;word-break:break-all;">
-            Traccar Server:<br/><strong>${escapeHtml(baseUrl)}/osmand</strong>
+            ${subtitle}
           </div>
           <div class="no-print" style="margin-top:4px;font-size:12px;font-weight:700;color:${connected ? '#15803d' : '#64748b'};">
             ${connected ? `✅ Verbonden (${g.pointCount} pings)` : '⏳ Wacht op eerste ping'}
@@ -1086,6 +1109,10 @@ function wireEvents() {
   // Live update copy boxes & QR codes while typing/pasting Tunnel URL
   document.getElementById('input-public-url').addEventListener('input', (e) => {
     updateUrlPreviews(e.target.value);
+  });
+
+  document.getElementById('qr-mode-select').addEventListener('change', () => {
+    updateUrlPreviews();
   });
 
   // Save config
