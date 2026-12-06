@@ -3,7 +3,7 @@
  * Supports <trk>/<trkseg>/<trkpt>, fallback <rte>/<rtept>, and <wpt> waypoints (posts).
  */
 
-const { prepareTrack, projectOntoTrack } = require('./geo');
+const { haversineMeters, prepareTrack, projectOntoTrack } = require('./geo');
 
 function decodeXmlEntities(str) {
   if (!str) return '';
@@ -105,11 +105,29 @@ function parseGpx(xmlText, fallbackName = 'Hike Route') {
   const prepared = prepareTrack(simplifiedTrack);
 
   // Enrich waypoints with distance along the route and sort along route
+  const lastTrackPt = prepared.points.length > 0 ? prepared.points[prepared.points.length - 1] : null;
   const posts = rawWaypoints.map((wpt, idx) => {
     const proj =
       prepared.points.length > 0
         ? projectOntoTrack(wpt.lat, wpt.lon, prepared)
         : { distToRouteM: 0, routeDistM: idx * 1000, routeProgressPct: 0 };
+
+    let routeDistM = proj.routeDistM ?? 0;
+    const isLastWpt = rawWaypoints.length >= 2 && idx === rawWaypoints.length - 1;
+    const looksLikeFinish = /finish|eind|doel/i.test(wpt.name || '');
+
+    // On a loop route where Start & Finish share the same spot, keep Finish at the end of the track!
+    if (
+      lastTrackPt &&
+      prepared.totalDistM > 500 &&
+      (isLastWpt || looksLikeFinish) &&
+      routeDistM < prepared.totalDistM * 0.25
+    ) {
+      const distToEnd = haversineMeters(wpt.lat, wpt.lon, lastTrackPt.lat, lastTrackPt.lon);
+      if (distToEnd <= 150) {
+        routeDistM = Math.round(prepared.totalDistM);
+      }
+    }
 
     return {
       id: `post-${idx + 1}`,
@@ -117,7 +135,7 @@ function parseGpx(xmlText, fallbackName = 'Hike Route') {
       desc: wpt.desc || '',
       lat: wpt.lat,
       lon: wpt.lon,
-      routeDistM: proj.routeDistM ?? 0,
+      routeDistM,
       distToRouteM: proj.distToRouteM ?? 0,
     };
   });

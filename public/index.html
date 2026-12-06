@@ -36,6 +36,9 @@
       <button class="btn btn-dark btn-sm" id="btn-sim-toggle" title="Start of stop een demo-simulatie met virtuele groepen">
         ▶️ Demo simulatie
       </button>
+      <button class="btn btn-dark btn-sm" id="btn-logout-pin" style="display:none;" title="Vergrendel dashboard met Leiding-PIN">
+        🔒 Vergrendel
+      </button>
       <span class="kpi-pill" id="sse-status" title="Live verbinding met de lokale server">
         <span class="live-dot" id="sse-dot"></span>Live
       </span>
@@ -192,6 +195,11 @@
                 <label for="input-public-url">Publieke Tunnel-URL (uit START-MET-TUNNEL.bat)</label>
                 <input type="url" id="input-public-url" placeholder="https://voorbeeld-woorden.trycloudflare.com" />
               </div>
+              <div class="form-row">
+                <label for="input-leader-pin">🔒 Leiding-PIN (optioneel — laat leeg = uit)</label>
+                <input type="text" id="input-leader-pin" autocomplete="off" placeholder="Bijv. 2727 (beschermt dashboard & /fiets voor scouts)" />
+                <span class="muted" style="font-size:11.5px;">Traccar Client (<code>/osmand</code>) en groepspagina's (<code>/join/...</code>) blijven altijd werken zonder PIN.</span>
+              </div>
               <button class="btn btn-primary btn-sm" id="btn-save-config">💾 Instellingen opslaan</button>
 
               <div style="margin-top:12px;">
@@ -336,6 +344,17 @@
       </div>
     </section>
   </main>
+
+  <div class="pin-overlay" id="pin-overlay">
+    <form class="pin-card" id="pin-form">
+      <div style="font-size:34px;">🔒</div>
+      <h2>Leiding-PIN vereist</h2>
+      <div class="muted" id="pin-hike-label">Alleen voor leiding en fietsploeg</div>
+      <input type="password" class="pin-input" id="pin-login-input" placeholder="••••" autocomplete="off" />
+      <div class="pin-error" id="pin-login-error"></div>
+      <button type="submit" class="btn btn-primary" style="width:100%;justify-content:center;padding:11px;">Ontgrendelen</button>
+    </form>
+  </div>
 
   <div class="toast-container" id="toast-container"></div>
 

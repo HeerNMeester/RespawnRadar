@@ -167,9 +167,18 @@ function computeGroupStats(group, rawPoints, route, settingsInput, nowMs = Date.
     }
 
     // Checkpoint arrival/departure detection (works even on buffered points because points are sorted by pt.ts!)
+    // Guard against loop routes where Start & Finish are at the same spot:
+    // the final checkpoint only counts once the group has walked at least 40% of the route.
     const enterRadius = settings.checkpointRadiusMeters;
     const exitRadius = settings.checkpointRadiusMeters * 1.4;
-    for (const cp of cpState) {
+    const minFinishWalkedM = preparedTrack.totalDistM > 500 ? preparedTrack.totalDistM * 0.4 : 0;
+
+    for (let cpIdx = 0; cpIdx < cpState.length; cpIdx++) {
+      const cp = cpState[cpIdx];
+      const isFinalPost = cpState.length >= 2 && cpIdx === cpState.length - 1;
+      if (isFinalPost && walkedDistM < minFinishWalkedM) {
+        continue;
+      }
       const d = haversineMeters(pt.lat, pt.lon, cp.post.lat, cp.post.lon);
       if (d <= enterRadius) {
         if (!cp.visited) {

@@ -8,7 +8,8 @@ Een gratis, lokaal draaiende en draagbare (portable) **live GPS-tracker & GPX-st
 - **Live controle** — kleurcodes voor *op route*, *van route af* (rood knipperend), *geen signaal* (minuten sinds laatste ping) en *stilstand*.
 - **Statistieken & Export** — gelopen afstand, snelheid, afwijking, automatische aankomst-/vertrek-/etappetijden per post, Excel CSV-export en GPX-export per groep.
 - **🚲 Fietsploeg-ondersteuning** — aparte fietsploeg-trackers (`fiets-1`, `fiets-2`) met eigen icoon buiten de scout-statistieken, plus een speciale mobiele **`/fiets`**-kaart met aandachtsgroepen op afstand, terugzet-lijn naar de GPX-route (afstand + windrichting) en 1-tik fietsnavigatie.
-- **Start-kaarten & QR-codes** — printbare QR-kaarten per groep en fietsploeg met mobiele instructiepagina en handmatige nood-check-in.
+- **🔒 Optionele Leiding-PIN** — scherm het dashboard en `/fiets` met één code af voor nieuwsgierige scouts (ideaal voor RSW), terwijl Traccar Client (`/osmand`) en de eigen groepspagina (`/join/...`) zonder PIN blijven werken.
+- **Start-kaarten & QR-codes** — directe **Traccar Client Instellingen-QR** (1 scan vult alles in!) én printbare kaarten per groep en fietsploeg.
 
 ## Snel starten
 

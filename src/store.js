@@ -10,6 +10,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+const crypto = require('node:crypto');
 const { DEFAULT_SETTINGS } = require('./analytics');
 
 const GROUP_COLORS = [
@@ -67,6 +68,8 @@ class HikeStore {
     this.state = {
       hikeName: 'Scouting Hike',
       publicUrl: '',
+      leaderPin: '',
+      authSecret: crypto.randomBytes(24).toString('hex'),
       settings: { ...DEFAULT_SETTINGS },
       route: null,
       groups: createDefaultGroups(30),
@@ -95,6 +98,8 @@ class HikeStore {
         this.state = {
           hikeName: loaded.hikeName || 'Scouting Hike',
           publicUrl: loaded.publicUrl || '',
+          leaderPin: typeof loaded.leaderPin === 'string' ? loaded.leaderPin : '',
+          authSecret: loaded.authSecret || crypto.randomBytes(24).toString('hex'),
           settings: { ...DEFAULT_SETTINGS, ...(loaded.settings || {}) },
           route: loaded.route || null,
           groups:
@@ -106,6 +111,9 @@ class HikeStore {
               ? loaded.bikes
               : createDefaultBikes(2),
         };
+        if (!loaded.authSecret) {
+          this.saveState();
+        }
       } catch (err) {
         console.error('Waarschuwing: kon data/hike.json niet lezen:', err.message);
       }
@@ -287,12 +295,15 @@ class HikeStore {
     this.saveState();
   }
 
-  updateConfig({ hikeName, publicUrl, settings }) {
+  updateConfig({ hikeName, publicUrl, leaderPin, settings }) {
     if (typeof hikeName === 'string' && hikeName.trim()) {
       this.state.hikeName = hikeName.trim();
     }
     if (typeof publicUrl === 'string') {
       this.state.publicUrl = publicUrl.trim().replace(/\/+$/, '');
+    }
+    if (typeof leaderPin === 'string') {
+      this.state.leaderPin = leaderPin.trim();
     }
     if (settings && typeof settings === 'object') {
       this.state.settings = {
@@ -404,6 +415,8 @@ class HikeStore {
     this.state = {
       hikeName: backup.state.hikeName || 'Scouting Hike',
       publicUrl: backup.state.publicUrl || '',
+      leaderPin: typeof backup.state.leaderPin === 'string' ? backup.state.leaderPin : '',
+      authSecret: backup.state.authSecret || this.state.authSecret || crypto.randomBytes(24).toString('hex'),
       settings: { ...DEFAULT_SETTINGS, ...(backup.state.settings || {}) },
       route: backup.state.route || null,
       groups:

@@ -77,11 +77,33 @@ function showToast(msg, type = 'info') {
   }, 3200);
 }
 
+let sseSource = null;
+
 async function apiJson(url, opts = {}) {
   const res = await fetch(url, opts);
   const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && data.authRequired) {
+    showPinOverlay();
+    throw new Error('Leiding-PIN vereist');
+  }
   if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
   return data;
+}
+
+function showPinOverlay(hikeName = '') {
+  const overlay = document.getElementById('pin-overlay');
+  if (hikeName) {
+    document.getElementById('pin-hike-label').textContent = `${hikeName} — Alleen voor leiding`;
+  }
+  overlay.classList.add('open');
+  const inp = document.getElementById('pin-login-input');
+  setTimeout(() => inp?.focus(), 60);
+}
+
+function hidePinOverlay() {
+  document.getElementById('pin-overlay').classList.remove('open');
+  document.getElementById('pin-login-input').value = '';
+  document.getElementById('pin-login-error').textContent = '';
 }
 
 function getBasePublicUrl() {
@@ -661,6 +683,11 @@ function renderHeader() {
     simBtn.textContent = '▶️ Demo simulatie';
     simBtn.className = 'btn btn-dark btn-sm';
   }
+
+  const lockBtn = document.getElementById('btn-logout-pin');
+  if (lockBtn) {
+    lockBtn.style.display = appState.pinEnabled ? 'inline-flex' : 'none';
+  }
 }
 
 // ---------- Render Stats & Posts Matrix ----------
@@ -832,6 +859,7 @@ function renderSetupView() {
     setupInitialized = true;
     document.getElementById('input-hike-name').value = appState.hikeName || '';
     document.getElementById('input-public-url').value = appState.publicUrl || '';
+    document.getElementById('input-leader-pin').value = appState.leaderPin || '';
     document.getElementById('set-offroute').value = appState.settings.offRouteMeters;
     document.getElementById('set-checkpoint').value = appState.settings.checkpointRadiusMeters;
     document.getElementById('set-stale').value = appState.settings.staleMinutes;
@@ -964,9 +992,14 @@ async function fetchState() {
 }
 
 function connectSse() {
+  if (sseSource) {
+    sseSource.close();
+    sseSource = null;
+  }
   const dot = document.getElementById('sse-dot');
   const statusEl = document.getElementById('sse-status');
   const es = new EventSource('/api/events');
+  sseSource = es;
 
   es.addEventListener('connected', () => {
     dot.classList.remove('offline');
@@ -1119,6 +1152,7 @@ function wireEvents() {
   document.getElementById('btn-save-config').addEventListener('click', async () => {
     try {
       const normalizedUrl = normalizePublicUrl(document.getElementById('input-public-url').value);
+      const leaderPin = document.getElementById('input-leader-pin').value.trim();
       document.getElementById('input-public-url').value = normalizedUrl;
       await apiJson('/api/config', {
         method: 'POST',
@@ -1126,13 +1160,51 @@ function wireEvents() {
         body: JSON.stringify({
           hikeName: document.getElementById('input-hike-name').value,
           publicUrl: normalizedUrl,
+          leaderPin,
         }),
       });
-      showToast('Instellingen & Tunnel-URL opgeslagen!', 'success');
+      showToast(
+        leaderPin
+          ? 'Instellingen, Tunnel-URL & Leiding-PIN opgeslagen!'
+          : 'Instellingen & Tunnel-URL opgeslagen (PIN uitgeschakeld)!',
+        'success'
+      );
       await fetchState();
     } catch (err) {
       showToast(err.message, 'error');
     }
+  });
+
+  // PIN login form & lock button
+  document.getElementById('pin-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const errEl = document.getElementById('pin-login-error');
+    errEl.textContent = '';
+    const pin = document.getElementById('pin-login-input').value.trim();
+    try {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        errEl.textContent = data.error || 'Onjuiste PIN-code.';
+        return;
+      }
+      hidePinOverlay();
+      setupInitialized = false;
+      await fetchState();
+      connectSse();
+    } catch {
+      errEl.textContent = 'Geen verbinding met de server.';
+    }
+  });
+
+  document.getElementById('btn-logout-pin').addEventListener('click', async () => {
+    await fetch('/api/auth/logout', { method: 'POST' });
+    if (sseSource) sseSource.close();
+    showPinOverlay(appState?.hikeName || '');
   });
 
   document.getElementById('btn-copy-endpoint').addEventListener('click', () => {
@@ -1303,11 +1375,22 @@ async function uploadGpxFile(file) {
 
 // ---------- Boot ----------
 
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
   initMap();
   wireEvents();
-  fetchState();
+  try {
+    const auth = await fetch('/api/auth/status').then((r) => r.json());
+    if (auth.pinEnabled && !auth.authenticated) {
+      showPinOverlay(auth.hikeName || '');
+      return;
+    }
+  } catch {}
+  await fetchState();
   connectSse();
   // Refresh relative timestamps ("X min geleden") every 15s even if no new pings arrive
-  setInterval(fetchState, 15000);
+  setInterval(() => {
+    if (!document.getElementById('pin-overlay').classList.contains('open')) {
+      fetchState();
+    }
+  }, 15000);
 });

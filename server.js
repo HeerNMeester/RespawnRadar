@@ -11,6 +11,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
+const crypto = require('node:crypto');
 
 const { HikeStore } = require('./src/store');
 const { parseGpx, buildGroupGpx } = require('./src/gpx');
@@ -124,6 +125,8 @@ function buildFullStateSnapshot() {
   return {
     hikeName: store.state.hikeName,
     publicUrl: store.state.publicUrl,
+    pinEnabled: Boolean(store.state.leaderPin),
+    leaderPin: store.state.leaderPin || '',
     localUrls: getLocalUrls(),
     port: PORT,
     settings,
@@ -135,6 +138,51 @@ function buildFullStateSnapshot() {
     simulatorRunning: simulator.running,
     serverTimeMs: now,
   };
+}
+
+// ---------- Leader PIN Auth Helpers ----------
+
+function computeAuthToken() {
+  const pin = store.state.leaderPin || '';
+  if (!pin) return '';
+  return crypto
+    .createHmac('sha256', store.state.authSecret || 'respawn-radar-secret')
+    .update(`pin:${pin}`)
+    .digest('hex');
+}
+
+function parseCookies(req) {
+  const header = req.headers.cookie || '';
+  const out = {};
+  for (const part of header.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    const k = part.slice(0, idx).trim();
+    const v = part.slice(idx + 1).trim();
+    if (k) out[k] = decodeURIComponent(v);
+  }
+  return out;
+}
+
+function safeEqualStr(a, b) {
+  const bufA = Buffer.from(String(a || ''), 'utf8');
+  const bufB = Buffer.from(String(b || ''), 'utf8');
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function isRequestAuthenticated(req) {
+  if (!store.state.leaderPin) return true;
+  const cookies = parseCookies(req);
+  const expected = computeAuthToken();
+  return Boolean(cookies.rr_auth && expected && safeEqualStr(cookies.rr_auth, expected));
+}
+
+function buildAuthCookieHeader(token, clear = false) {
+  if (clear) {
+    return 'rr_auth=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0';
+  }
+  return `rr_auth=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400`;
 }
 
 function readBody(req, maxBytes = 15 * 1024 * 1024) {
@@ -155,12 +203,13 @@ function readBody(req, maxBytes = 15 * 1024 * 1024) {
   });
 }
 
-function sendJson(res, statusCode, data) {
+function sendJson(res, statusCode, data, extraHeaders = {}) {
   const body = JSON.stringify(data);
   res.writeHead(statusCode, {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
     'Access-Control-Allow-Origin': '*',
+    ...extraHeaders,
   });
   res.end(body);
 }
@@ -249,6 +298,68 @@ const server = http.createServer(async (req, res) => {
       isRootTrackingPost
     ) {
       await handleTrackIngestion(req, res, urlObj);
+      return;
+    }
+
+    // 1b. Auth endpoints (always open so leaders/cyclists can unlock with PIN)
+    if (pathname === '/api/auth/status' && req.method === 'GET') {
+      sendJson(res, 200, {
+        pinEnabled: Boolean(store.state.leaderPin),
+        authenticated: isRequestAuthenticated(req),
+        hikeName: store.state.hikeName,
+      });
+      return;
+    }
+
+    if (pathname === '/api/auth/login' && req.method === 'POST') {
+      const body = JSON.parse((await readBody(req)) || '{}');
+      const pin = String(body.pin || '').trim();
+      if (!store.state.leaderPin) {
+        sendJson(res, 200, { ok: true, authenticated: true });
+        return;
+      }
+      if (!safeEqualStr(pin, store.state.leaderPin)) {
+        sendJson(res, 401, { ok: false, error: 'Onjuiste PIN-code.' });
+        return;
+      }
+      const token = computeAuthToken();
+      sendJson(res, 200, { ok: true, authenticated: true }, { 'Set-Cookie': buildAuthCookieHeader(token) });
+      return;
+    }
+
+    if (pathname === '/api/auth/logout' && req.method === 'POST') {
+      sendJson(res, 200, { ok: true }, { 'Set-Cookie': buildAuthCookieHeader('', true) });
+      return;
+    }
+
+    // 1c. Public minimal join-status endpoint for scouts (/join/groep-01) — never leaks route or other groups!
+    const joinStatusMatch = pathname.match(/^\/api\/join\/([^/]+)\/status$/);
+    if (joinStatusMatch && req.method === 'GET') {
+      const id = decodeURIComponent(joinStatusMatch[1]);
+      const group = store.state.groups.find((g) => g.id === id);
+      const bike = (store.state.bikes || []).find((b) => b.id === id);
+      const target = bike ? { ...bike, role: 'bike' } : group ? { ...group, role: 'scout' } : null;
+      const pts = store.getGroupPoints(id);
+      const lastPt = pts.length > 0 ? pts[pts.length - 1] : null;
+      sendJson(res, 200, {
+        hikeName: store.state.hikeName,
+        publicUrl: store.state.publicUrl,
+        tracker: target
+          ? {
+              id: target.id,
+              name: target.name,
+              role: target.role,
+              pointCount: pts.length,
+              lastSeenMs: lastPt ? lastPt.ts : null,
+            }
+          : null,
+      });
+      return;
+    }
+
+    // 1d. Leader PIN protection for all leader /api/* routes
+    if (pathname.startsWith('/api/') && !isRequestAuthenticated(req)) {
+      sendJson(res, 401, { ok: false, authRequired: true, error: 'Leiding-PIN vereist.' });
       return;
     }
 
@@ -378,7 +489,13 @@ const server = http.createServer(async (req, res) => {
       const body = JSON.parse(await readBody(req));
       store.updateConfig(body);
       scheduleBroadcast('config');
-      sendJson(res, 200, { ok: true, state: buildFullStateSnapshot() });
+      const extraHeaders = {};
+      if (typeof body.leaderPin === 'string') {
+        extraHeaders['Set-Cookie'] = store.state.leaderPin
+          ? buildAuthCookieHeader(computeAuthToken())
+          : buildAuthCookieHeader('', true);
+      }
+      sendJson(res, 200, { ok: true, state: buildFullStateSnapshot() }, extraHeaders);
       return;
     }
 

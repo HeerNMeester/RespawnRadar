@@ -159,13 +159,13 @@
 
     async function refreshStatus() {
       try {
-        const res = await fetch('/api/state');
+        const res = await fetch(`/api/join/${encodeURIComponent(groupId)}/status`, { cache: 'no-store' });
         const data = await res.json();
         document.getElementById('hike-title').textContent = data.hikeName || 'Scouting Hike';
         const base = (data.publicUrl || window.location.origin).replace(/\/+$/, '');
         document.getElementById('box-url').textContent = `${base}/osmand`;
 
-        const g = (data.groups || []).find((x) => x.id === groupId) || (data.bikes || []).find((x) => x.id === groupId);
+        const g = data.tracker;
         if (g) {
           const prefix = g.role === 'bike' ? '🚲 ' : '';
           document.getElementById('group-title').textContent = `${prefix}${g.name} (${g.id})`;

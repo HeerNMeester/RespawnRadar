@@ -804,6 +804,56 @@ tr:hover td { background: #f8fafc; }
 .toast.error { background: #b91c1c; }
 .toast.success { background: #15803d; }
 
+/* PIN Lock Overlay */
+.pin-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.96);
+  z-index: 10000;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+.pin-overlay.open {
+  display: flex;
+}
+.pin-card {
+  width: 100%;
+  max-width: 360px;
+  background: #ffffff;
+  border-radius: 14px;
+  padding: 24px 22px;
+  text-align: center;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+}
+.pin-card h2 {
+  margin: 6px 0 6px 0;
+  font-size: 20px;
+}
+.pin-input {
+  width: 100%;
+  padding: 12px;
+  font-size: 20px;
+  font-weight: 700;
+  text-align: center;
+  letter-spacing: 0.2em;
+  border: 2px solid var(--border);
+  border-radius: 9px;
+  margin: 12px 0;
+}
+.pin-input:focus {
+  outline: none;
+  border-color: var(--primary);
+}
+.pin-error {
+  color: var(--danger);
+  font-size: 13px;
+  font-weight: 700;
+  min-height: 18px;
+  margin-bottom: 8px;
+}
+
 /* Print layout for Start-kaarten */
 @media print {
   body { overflow: visible; background: #fff; }

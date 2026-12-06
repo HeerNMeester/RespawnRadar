@@ -358,6 +358,38 @@
     .list-row.stale { border-left-color: #d97706; background: #fffbeb; }
     .list-row.on_route, .list-row.at_post { border-left-color: #16a34a; }
     .list-row.finished { border-left-color: #2563eb; }
+
+    /* PIN Overlay */
+    .pin-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.97);
+      z-index: 2000;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .pin-overlay.open { display: flex; }
+    .pin-card {
+      width: 100%;
+      max-width: 340px;
+      background: #fff;
+      border-radius: 14px;
+      padding: 22px;
+      text-align: center;
+    }
+    .pin-input {
+      width: 100%;
+      padding: 12px;
+      font-size: 20px;
+      font-weight: 700;
+      text-align: center;
+      letter-spacing: 0.2em;
+      border: 2px solid #cbd5e1;
+      border-radius: 9px;
+      margin: 12px 0;
+    }
   </style>
 </head>
 <body>
@@ -396,6 +428,18 @@
     <div id="sheet-return-box"></div>
     <div class="info-grid" id="sheet-info-grid"></div>
     <div class="nav-btns" id="sheet-nav-btns"></div>
+  </div>
+
+  <!-- PIN Lock Overlay -->
+  <div class="pin-overlay" id="pin-overlay">
+    <form class="pin-card" id="pin-form">
+      <div style="font-size:32px;">🔒</div>
+      <h2 style="margin:6px 0 4px 0;font-size:19px;">Leiding-PIN vereist</h2>
+      <div style="font-size:13px;color:#64748b;" id="pin-sub">Fietsploeg-kaart ontgrendelen</div>
+      <input type="password" class="pin-input" id="pin-input" placeholder="••••" autocomplete="off" />
+      <div id="pin-err" style="color:#dc2626;font-size:13px;font-weight:700;min-height:18px;margin-bottom:8px;"></div>
+      <button type="submit" class="nav-btn green">Ontgrendelen</button>
+    </form>
   </div>
 
   <!-- Full Groups List Modal -->
@@ -784,9 +828,27 @@
       }
     }
 
+    let sseEs = null;
+
+    function showPinOverlay(name = '') {
+      if (name) document.getElementById('pin-sub').textContent = `${name} — Fietsploeg-kaart`;
+      document.getElementById('pin-overlay').classList.add('open');
+      setTimeout(() => document.getElementById('pin-input')?.focus(), 60);
+    }
+
+    function connectSse() {
+      if (sseEs) sseEs.close();
+      sseEs = new EventSource('/api/events');
+      sseEs.addEventListener('update', fetchState);
+    }
+
     async function fetchState() {
       try {
         const res = await fetch('/api/state', { cache: 'no-store' });
+        if (res.status === 401) {
+          showPinOverlay();
+          return;
+        }
         if (!res.ok) throw new Error('HTTP ' + res.status);
         appState = await res.json();
         lastFetchOkMs = Date.now();
@@ -809,15 +871,53 @@
       }
     }
 
-    document.addEventListener('DOMContentLoaded', () => {
+    document.addEventListener('DOMContentLoaded', async () => {
       initMap();
       startMyGps();
-      fetchState();
 
-      // SSE live updates + 15s fallback poll for spotty mobile connections
-      const es = new EventSource('/api/events');
-      es.addEventListener('update', fetchState);
-      setInterval(fetchState, 15000);
+      document.getElementById('pin-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const err = document.getElementById('pin-err');
+        err.textContent = '';
+        const pin = document.getElementById('pin-input').value.trim();
+        try {
+          const r = await fetch('/api/auth/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ pin }),
+          });
+          const d = await r.json();
+          if (!r.ok) {
+            err.textContent = d.error || 'Onjuiste PIN-code.';
+            return;
+          }
+          document.getElementById('pin-overlay').classList.remove('open');
+          document.getElementById('pin-input').value = '';
+          await fetchState();
+          connectSse();
+        } catch {
+          err.textContent = 'Geen verbinding met server.';
+        }
+      });
+
+      try {
+        const auth = await fetch('/api/auth/status').then((r) => r.json());
+        if (auth.pinEnabled && !auth.authenticated) {
+          showPinOverlay(auth.hikeName || '');
+        } else {
+          await fetchState();
+          connectSse();
+        }
+      } catch {
+        await fetchState();
+        connectSse();
+      }
+
+      setInterval(() => {
+        if (!document.getElementById('pin-overlay').classList.contains('open')) {
+          fetchState();
+        }
+      }, 15000);
       setInterval(updateFreshnessLabel, 10000);
 
       document.getElementById('btn-refresh').addEventListener('click', fetchState);
