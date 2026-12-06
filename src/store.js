@@ -1,10 +1,10 @@
 /**
  * Portable Crash-Safe File Store (zero dependencies).
  * Everything lives inside ./data/ so copying the project folder to another PC
- * brings the entire hike config, GPX route, posts, groups, and GPS history along!
+ * brings the entire hike config, GPX route, posts, groups, bikes, and GPS history along!
  *
  * Files:
- *  - data/hike.json      (route, posts, groups, settings, publicUrl)
+ *  - data/hike.json      (route, posts, groups, bikes, settings, publicUrl)
  *  - data/points.ndjson  (append-only GPS fix log, deduplicated & sorted in memory)
  */
 
@@ -21,6 +21,8 @@ const GROUP_COLORS = [
   '#14b8a6', '#e11d48', '#8b5cf6', '#f59e0b', '#0ea5e9',
 ];
 
+const BIKE_COLORS = ['#7c3aed', '#c026d3', '#0f766e', '#ea580c', '#4338ca'];
+
 function createDefaultGroups(count = 30) {
   const groups = [];
   for (let i = 1; i <= count; i++) {
@@ -33,6 +35,19 @@ function createDefaultGroups(count = 30) {
     });
   }
   return groups;
+}
+
+function createDefaultBikes(count = 2) {
+  const bikes = [];
+  for (let i = 1; i <= count; i++) {
+    bikes.push({
+      id: `fiets-${i}`,
+      name: `Fietsploeg ${i}`,
+      shortCode: `F${i}`,
+      color: BIKE_COLORS[(i - 1) % BIKE_COLORS.length],
+    });
+  }
+  return bikes;
 }
 
 function normalizeId(rawId) {
@@ -55,11 +70,12 @@ class HikeStore {
       settings: { ...DEFAULT_SETTINGS },
       route: null,
       groups: createDefaultGroups(30),
+      bikes: createDefaultBikes(2),
     };
 
-    // Map<groupId, Array<Point>> sorted by ts ascending
+    // Map<trackerId, Array<Point>> sorted by ts ascending
     this.pointsByGroup = new Map();
-    // Map<groupId, Set<ts>> for fast deduplication
+    // Map<trackerId, Set<dedupKey>> for fast deduplication
     this.seenTsByGroup = new Map();
 
     this.ensureDir();
@@ -81,9 +97,14 @@ class HikeStore {
           publicUrl: loaded.publicUrl || '',
           settings: { ...DEFAULT_SETTINGS, ...(loaded.settings || {}) },
           route: loaded.route || null,
-          groups: Array.isArray(loaded.groups) && loaded.groups.length > 0
-            ? loaded.groups
-            : createDefaultGroups(30),
+          groups:
+            Array.isArray(loaded.groups) && loaded.groups.length > 0
+              ? loaded.groups
+              : createDefaultGroups(30),
+          bikes:
+            Array.isArray(loaded.bikes)
+              ? loaded.bikes
+              : createDefaultBikes(2),
         };
       } catch (err) {
         console.error('Waarschuwing: kon data/hike.json niet lezen:', err.message);
@@ -107,7 +128,6 @@ class HikeStore {
           // Ignore corrupted partial line at EOF
         }
       }
-      // Sort every group chronologically
       for (const [, arr] of this.pointsByGroup) {
         arr.sort((a, b) => a.ts - b.ts);
       }
@@ -122,32 +142,48 @@ class HikeStore {
   }
 
   /**
-   * Find a configured group by flexible matching:
-   * exact id ('groep-01'), normalized ('groep01' / '1' / '01' / 'g01'), or name.
-   * If unknown device sends data, auto-register it so no scout is ever missed!
+   * Resolve an incoming tracker ID against configured bikes first, then scout groups.
+   * Supports flexible shortcuts: "fiets1", "f1", "bike-1", "groep01", "1", "g01".
+   * Auto-creates unknown IDs as scout groups so no tracker is ever lost.
    */
-  resolveOrCreateGroup(rawDeviceId) {
+  resolveOrCreateTracker(rawDeviceId) {
     const clean = normalizeId(rawDeviceId);
     if (!clean) return null;
 
-    // 1. Exact ID match
-    let found = this.state.groups.find((g) => normalizeId(g.id) === clean);
-    if (found) return found;
+    // 1. Check bikes first (exact ID, shortcut like fiets1/f1/bike1, or name)
+    let bike = this.state.bikes.find((b) => normalizeId(b.id) === clean);
+    if (bike) return { ...bike, role: 'bike' };
 
-    // 2. Match numeric shortcuts: "1", "01", "g1", "g01", "groep1", "groep01"
+    const bikeMatch = clean.match(/^(?:fiets|fietsploeg|bike|f)[-_]?0*(\d{1,2})$/);
+    if (bikeMatch) {
+      const num = parseInt(bikeMatch[1], 10);
+      bike = this.state.bikes.find(
+        (b) => normalizeId(b.id) === `fiets-${num}` || normalizeId(b.id) === `fiets-${String(num).padStart(2, '0')}`
+      );
+      if (bike) return { ...bike, role: 'bike' };
+    }
+
+    bike = this.state.bikes.find((b) => normalizeId(b.name) === clean);
+    if (bike) return { ...bike, role: 'bike' };
+
+    // 2. Exact scout group ID match
+    let found = this.state.groups.find((g) => normalizeId(g.id) === clean);
+    if (found) return { ...found, role: 'scout' };
+
+    // 3. Scout numeric shortcuts: "1", "01", "g1", "g01", "groep1", "groep01"
     const numMatch = clean.match(/^(?:groep|group|team|patrouille|g)?[-_]?0*(\d{1,3})$/);
     if (numMatch) {
       const numPadded = String(parseInt(numMatch[1], 10)).padStart(2, '0');
       const targetId = `groep-${numPadded}`;
       found = this.state.groups.find((g) => normalizeId(g.id) === targetId);
-      if (found) return found;
+      if (found) return { ...found, role: 'scout' };
     }
 
-    // 3. Match by normalized group name
+    // 4. Match by normalized group name
     found = this.state.groups.find((g) => normalizeId(g.name) === clean);
-    if (found) return found;
+    if (found) return { ...found, role: 'scout' };
 
-    // 4. Auto-add unknown tracker ID so a typo on a scout's phone still shows up!
+    // 5. Auto-add unknown tracker ID so a typo on a phone still appears!
     const idx = this.state.groups.length;
     const shortCode = clean.slice(0, 4).toUpperCase();
     const newGroup = {
@@ -159,7 +195,7 @@ class HikeStore {
     };
     this.state.groups.push(newGroup);
     this.saveState();
-    return newGroup;
+    return { ...newGroup, role: 'scout' };
   }
 
   _insertPointInMemory(pt, keepSorted = true) {
@@ -170,7 +206,6 @@ class HikeStore {
       seen = new Set();
       this.seenTsByGroup.set(pt.id, seen);
     }
-    // Deduplicate identical (groupId, timestamp) fixes (common when offline buffers retry)
     const dedupKey = `${Math.round(pt.ts / 1000)}:${pt.lat.toFixed(5)}:${pt.lon.toFixed(5)}`;
     if (seen.has(dedupKey)) return false;
     seen.add(dedupKey);
@@ -184,7 +219,6 @@ class HikeStore {
     if (!keepSorted || arr.length === 0 || pt.ts >= arr[arr.length - 1].ts) {
       arr.push(pt);
     } else {
-      // Offline buffered point arriving out-of-order: binary insert to keep chronological order
       let lo = 0;
       let hi = arr.length;
       while (lo < hi) {
@@ -197,17 +231,13 @@ class HikeStore {
     return true;
   }
 
-  /**
-   * Add one or more raw GPS fixes, resolve group ID, persist to points.ndjson.
-   * Returns array of accepted points.
-   */
   addPoints(rawPoints) {
     const accepted = [];
     const lines = [];
 
     for (const raw of rawPoints) {
-      const group = this.resolveOrCreateGroup(raw.deviceId || raw.id);
-      if (!group) continue;
+      const tracker = this.resolveOrCreateTracker(raw.deviceId || raw.id);
+      if (!tracker) continue;
 
       const lat = Number(raw.lat);
       const lon = Number(raw.lon);
@@ -219,7 +249,7 @@ class HikeStore {
       if (!Number.isFinite(ts) || ts <= 0) ts = Date.now();
 
       const pt = {
-        id: group.id,
+        id: tracker.id,
         lat: Number(lat.toFixed(6)),
         lon: Number(lon.toFixed(6)),
         ts: Math.round(ts),
@@ -245,8 +275,8 @@ class HikeStore {
     return accepted;
   }
 
-  getGroupPoints(groupId) {
-    return this.pointsByGroup.get(groupId) || [];
+  getGroupPoints(trackerId) {
+    return this.pointsByGroup.get(trackerId) || [];
   }
 
   setRoute(routeObj) {
@@ -301,15 +331,36 @@ class HikeStore {
     return cleaned;
   }
 
-  clearPoints(groupId = null) {
-    if (groupId) {
-      this.pointsByGroup.delete(groupId);
-      this.seenTsByGroup.delete(groupId);
+  setBikes(bikesInput) {
+    if (!Array.isArray(bikesInput)) {
+      throw new Error('Ongeldige fietsploeg-lijst.');
+    }
+    const seen = new Set();
+    const cleaned = [];
+    bikesInput.forEach((b, idx) => {
+      const id = normalizeId(b.id || `fiets-${idx + 1}`);
+      if (!id || seen.has(id)) return;
+      seen.add(id);
+      cleaned.push({
+        id,
+        name: String(b.name || `Fietsploeg ${idx + 1}`).trim(),
+        shortCode: String(b.shortCode || `F${idx + 1}`).trim().slice(0, 5),
+        color: b.color || BIKE_COLORS[idx % BIKE_COLORS.length],
+      });
+    });
+    this.state.bikes = cleaned;
+    this.saveState();
+    return cleaned;
+  }
+
+  clearPoints(trackerId = null) {
+    if (trackerId) {
+      this.pointsByGroup.delete(trackerId);
+      this.seenTsByGroup.delete(trackerId);
       this._rewritePointsFile();
     } else {
       this.pointsByGroup.clear();
       this.seenTsByGroup.clear();
-      // Remove auto-created unknown groups on full clear
       this.state.groups = this.state.groups.filter((g) => !g.autoCreated);
       this.saveState();
       if (fs.existsSync(this.pointsFile)) {
@@ -339,9 +390,9 @@ class HikeStore {
       }
     }
     return {
-      version: 1,
+      version: 2,
       exportedAt: new Date().toISOString(),
-      state: this.state,
+      state: JSON.parse(JSON.stringify(this.state)),
       points: allPoints,
     };
   }
@@ -355,9 +406,13 @@ class HikeStore {
       publicUrl: backup.state.publicUrl || '',
       settings: { ...DEFAULT_SETTINGS, ...(backup.state.settings || {}) },
       route: backup.state.route || null,
-      groups: Array.isArray(backup.state.groups) && backup.state.groups.length > 0
-        ? backup.state.groups
-        : createDefaultGroups(30),
+      groups:
+        Array.isArray(backup.state.groups) && backup.state.groups.length > 0
+          ? backup.state.groups
+          : createDefaultGroups(30),
+      bikes: Array.isArray(backup.state.bikes)
+        ? backup.state.bikes
+        : createDefaultBikes(2),
     };
     this.saveState();
 
@@ -384,5 +439,7 @@ function clampNum(val, min, max, fallback) {
 module.exports = {
   HikeStore,
   createDefaultGroups,
+  createDefaultBikes,
   GROUP_COLORS,
+  BIKE_COLORS,
 };

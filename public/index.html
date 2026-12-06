@@ -30,6 +30,9 @@
         <span class="kpi-pill" id="kpi-stale">0 geen bereik</span>
         <span class="kpi-pill blue" id="kpi-finished">0 finish</span>
       </div>
+      <a class="btn btn-dark btn-sm" href="/fiets" target="_blank" title="Open de mobiele kaart voor de fietsploeg">
+        🚲 Fiets-view
+      </a>
       <button class="btn btn-dark btn-sm" id="btn-sim-toggle" title="Start of stop een demo-simulatie met virtuele groepen">
         ▶️ Demo simulatie
       </button>
@@ -56,6 +59,10 @@
             </div>
           </div>
           <div class="group-list" id="group-list"></div>
+          <div class="bike-strip" id="bike-strip" style="display:none;">
+            <div class="bike-strip-title">🚲 Fietsploeg (buiten statistieken)</div>
+            <div class="bike-chip-row" id="bike-chip-row"></div>
+          </div>
         </aside>
 
         <div class="map-wrapper">
@@ -233,6 +240,34 @@
               <div style="display:flex;gap:8px;flex-wrap:wrap;">
                 <button class="btn btn-primary btn-sm" id="btn-save-groups">💾 Groepen opslaan</button>
                 <button class="btn btn-sm" id="btn-reset-30">Vul 30 standaard groepen</button>
+              </div>
+            </div>
+
+            <!-- 4b. Fietsploeg beheer -->
+            <div class="card">
+              <h2>🚲 Fietsploeg (aparte trackers &amp; mobiele kaart)</h2>
+              <p class="muted" style="margin-top:0;">
+                Fietsploegen krijgen een eigen 🚲-icoon op de kaart en worden <strong>niet</strong> meegenomen in scout-statistieken of van-route alarmen.
+              </p>
+              <div class="form-row">
+                <label for="bikes-textarea">Fietsploeg trackers (1 per regel, formaat <code>fiets-1;Fietsploeg 1</code>)</label>
+                <textarea id="bikes-textarea" rows="3"></textarea>
+              </div>
+              <button class="btn btn-primary btn-sm" id="btn-save-bikes">💾 Fietsploeg opslaan</button>
+
+              <div style="margin-top:14px;">
+                <div class="muted" style="margin-bottom:4px;"><strong>Mobiele Fietsploeg-kaart (openen op telefoon van de fietser):</strong></div>
+                <div class="code-box">
+                  <span id="fiets-url-display">http://localhost:3000/fiets</span>
+                  <button class="btn btn-sm" id="btn-copy-fiets-url">Kopieer</button>
+                </div>
+                <div style="display:flex;align-items:center;gap:12px;margin-top:10px;">
+                  <div id="fiets-qr-box" style="width:96px;height:96px;background:#fff;border:1px solid var(--border);border-radius:8px;display:flex;align-items:center;justify-content:center;"></div>
+                  <div class="muted">
+                    Scan deze QR-code op de telefoon van de fietsploeg om direct de mobiele kaart te openen (met eigen GPS, aandachtsgroepen op afstand, terugzet-lijn naar de route en 1-tik navigatie).
+                    <div style="margin-top:6px;"><a class="btn btn-sm" href="/fiets" target="_blank">🚲 Open Fiets-view</a></div>
+                  </div>
+                </div>
               </div>
             </div>
           </div>

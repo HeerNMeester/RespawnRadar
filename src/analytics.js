@@ -60,6 +60,7 @@ function computeGroupStats(group, rawPoints, route, settingsInput, nowMs = Date.
       routeDistM: 0,
       routeProgressPct: 0,
       currentDistToRouteM: null,
+      nearestRoutePoint: null,
       maxDistToRouteM: 0,
       offRoutePct: 0,
       offRouteDurationSec: 0,
@@ -340,6 +341,7 @@ function computeGroupStats(group, rawPoints, route, settingsInput, nowMs = Date.
     maxRouteDistM: Math.round(maxRouteDistM),
     routeProgressPct: currentProj.routeProgressPct ?? 0,
     currentDistToRouteM: currentProj.distToRouteM,
+    nearestRoutePoint: currentProj.nearestPoint || null,
     maxDistToRouteM: Math.round(maxDistToRouteM),
     offRoutePct,
     offRouteDurationSec: Math.round(offRouteDurationSec),
@@ -457,9 +459,86 @@ function buildStatsCsv(groupStatsList, posts = []) {
   return '\uFEFF' + rows.join('\r\n');
 }
 
+/**
+ * Compute lightweight live status for a Fietsploeg (bike patrol) tracker.
+ * Never triggers off-route alerts and stays excluded from scout stats.
+ */
+function computeBikeStats(bike, rawPoints, settingsInput, nowMs = Date.now()) {
+  const settings = { ...DEFAULT_SETTINGS, ...(settingsInput || {}) };
+  const points = Array.isArray(rawPoints) ? rawPoints : [];
+  if (points.length === 0) {
+    return {
+      id: bike.id,
+      name: bike.name,
+      shortCode: bike.shortCode,
+      color: bike.color,
+      role: 'bike',
+      status: 'offline',
+      statusLabel: 'Nog geen signaal',
+      pointCount: 0,
+      lastPoint: null,
+      lastSeenMs: null,
+      minutesSinceLastFix: null,
+      battery: null,
+      cycledDistM: 0,
+    };
+  }
+
+  let cycledDistM = 0;
+  let prev = null;
+  for (const pt of points) {
+    if (prev) {
+      const dt = (pt.ts - prev.ts) / 1000;
+      if (dt > 0) {
+        const d = haversineMeters(prev.lat, prev.lon, pt.lat, pt.lon);
+        // Bike max realistic speed ~18 m/s (65 km/h)
+        if (d / dt <= 18 && d >= 4) {
+          cycledDistM += d;
+        }
+      }
+    }
+    prev = pt;
+  }
+
+  const lastPt = points[points.length - 1];
+  const minutesSinceLastFix = Math.max(0, Math.round(((nowMs - lastPt.ts) / 60000) * 10) / 10);
+  const isStale = minutesSinceLastFix >= settings.staleMinutes;
+
+  let battery = null;
+  for (let i = points.length - 1; i >= 0; i--) {
+    if (points[i].batt != null && Number.isFinite(points[i].batt)) {
+      battery = Math.round(points[i].batt);
+      break;
+    }
+  }
+
+  return {
+    id: bike.id,
+    name: bike.name,
+    shortCode: bike.shortCode,
+    color: bike.color,
+    role: 'bike',
+    status: isStale ? 'stale' : 'active',
+    statusLabel: isStale ? `Geen signaal (${Math.round(minutesSinceLastFix)} min)` : 'Actief',
+    pointCount: points.length,
+    lastPoint: {
+      lat: lastPt.lat,
+      lon: lastPt.lon,
+      ts: lastPt.ts,
+      accuracy: lastPt.accuracy ?? null,
+      source: lastPt.source || 'traccar',
+    },
+    lastSeenMs: lastPt.ts,
+    minutesSinceLastFix,
+    battery,
+    cycledDistM: Math.round(cycledDistM),
+  };
+}
+
 module.exports = {
   DEFAULT_SETTINGS,
   computeGroupStats,
+  computeBikeStats,
   buildStatsCsv,
   formatDuration,
 };

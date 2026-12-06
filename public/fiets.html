@@ -1,0 +1,848 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>🚲 Fietsploeg — Scout Hike Tracker</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      width: 100%;
+      overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #0f172a;
+      color: #0f172a;
+    }
+    body {
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Compact Mobile Header */
+    .topbar {
+      background: #0f172a;
+      color: #fff;
+      padding: 8px 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-shrink: 0;
+      z-index: 600;
+    }
+    .title-wrap {
+      min-width: 0;
+    }
+    .title {
+      font-size: 15px;
+      font-weight: 800;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .freshness {
+      font-size: 11px;
+      color: #86efac;
+      font-weight: 600;
+    }
+    .freshness.stale { color: #fde68a; }
+    .freshness.offline { color: #fca5a5; }
+
+    .top-actions {
+      display: flex;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .icon-btn {
+      border: 1px solid #334155;
+      background: #1e293b;
+      color: #fff;
+      border-radius: 8px;
+      padding: 7px 10px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .icon-btn:active { background: #334155; }
+
+    /* Attention Bar */
+    .attention-bar {
+      background: #1e293b;
+      padding: 7px 8px;
+      display: flex;
+      gap: 7px;
+      overflow-x: auto;
+      flex-shrink: 0;
+      border-top: 1px solid #334155;
+      z-index: 550;
+      -webkit-overflow-scrolling: touch;
+    }
+    .attention-bar.all-ok {
+      background: #14532d;
+      color: #dcfce7;
+      font-size: 12.5px;
+      font-weight: 700;
+      justify-content: center;
+      padding: 6px 10px;
+    }
+    .att-chip {
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 10px;
+      border-radius: 9px;
+      background: #fff;
+      border: 2px solid #dc2626;
+      color: #0f172a;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+    }
+    .att-chip.stale { border-color: #d97706; }
+    .att-chip.stationary { border-color: #eab308; }
+    .att-chip .sub {
+      display: block;
+      font-size: 11px;
+      font-weight: 600;
+      color: #64748b;
+    }
+
+    /* Map */
+    .map-wrap {
+      flex: 1;
+      position: relative;
+      width: 100%;
+    }
+    #map {
+      width: 100%;
+      height: 100%;
+    }
+
+    .fab-stack {
+      position: absolute;
+      right: 10px;
+      bottom: 22px;
+      z-index: 500;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .fab {
+      width: 46px;
+      height: 46px;
+      border-radius: 50%;
+      border: none;
+      background: #ffffff;
+      color: #0f172a;
+      font-size: 20px;
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.3);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .fab:active { transform: scale(0.95); }
+    .fab.active { background: #2563eb; color: #fff; }
+
+    /* Markers */
+    .scout-marker {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 999px;
+      color: #fff;
+      font-weight: 800;
+      font-size: 11px;
+      border: 2.5px solid #fff;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+    }
+    .scout-marker.off-route {
+      background: #dc2626 !important;
+      animation: pulseRed 1.4s infinite;
+    }
+    .scout-marker.stale { opacity: 0.72; border-style: dashed; }
+
+    .bike-marker {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      padding: 0 7px;
+      height: 28px;
+      border-radius: 8px;
+      color: #fff;
+      font-weight: 800;
+      font-size: 11px;
+      border: 2.5px solid #fde047;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+      white-space: nowrap;
+    }
+
+    .post-marker {
+      background: #0f172a;
+      color: #fff;
+      border: 2px solid #facc15;
+      border-radius: 6px;
+      padding: 1px 5px;
+      font-size: 10.5px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .my-gps-dot {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #2563eb;
+      border: 3px solid #ffffff;
+      box-shadow: 0 0 0 6px rgba(37, 99, 235, 0.28);
+    }
+
+    .return-label {
+      background: #dc2626;
+      color: #fff;
+      font-weight: 800;
+      font-size: 11px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      border: 2px solid #fff;
+      white-space: nowrap;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.35);
+    }
+
+    @keyframes pulseRed {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.75); }
+      50% { box-shadow: 0 0 0 11px rgba(220, 38, 38, 0); }
+    }
+
+    /* Bottom Action Sheet */
+    .sheet {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: #ffffff;
+      border-top-left-radius: 16px;
+      border-top-right-radius: 16px;
+      box-shadow: 0 -6px 24px rgba(15, 23, 42, 0.28);
+      padding: 14px 16px 18px 16px;
+      z-index: 800;
+      transform: translateY(110%);
+      transition: transform 0.2s ease;
+      max-height: 75vh;
+      overflow-y: auto;
+    }
+    .sheet.open { transform: translateY(0); }
+
+    .sheet-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+    .sheet-title {
+      font-size: 18px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .badge {
+      display: inline-block;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .badge.on_route, .badge.at_post { background: #dcfce7; color: #166534; }
+    .badge.off_route { background: #fee2e2; color: #991b1b; }
+    .badge.stale { background: #fef3c7; color: #92400e; }
+    .badge.stationary { background: #fef9c3; color: #854d0e; }
+    .badge.finished { background: #dbeafe; color: #1e40af; }
+
+    .info-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .info-box {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 9px;
+      padding: 8px 10px;
+    }
+    .info-box .lbl { font-size: 11px; color: #64748b; }
+    .info-box .val { font-size: 14px; font-weight: 800; margin-top: 2px; }
+
+    .return-callout {
+      background: #fef2f2;
+      border: 1.5px solid #fecaca;
+      color: #991b1b;
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 13.5px;
+      font-weight: 700;
+      margin-bottom: 12px;
+    }
+
+    .nav-btns {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 8px;
+    }
+    .nav-btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      width: 100%;
+      padding: 13px 14px;
+      border-radius: 10px;
+      border: none;
+      font-size: 15px;
+      font-weight: 800;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    .nav-btn.primary { background: #2563eb; color: #fff; }
+    .nav-btn.green { background: #15803d; color: #fff; }
+    .nav-btn.subtle { background: #f1f5f9; color: #0f172a; }
+
+    /* Full List Overlay */
+    .list-overlay {
+      position: fixed;
+      inset: 0;
+      background: #f1f5f9;
+      z-index: 900;
+      display: none;
+      flex-direction: column;
+    }
+    .list-overlay.open { display: flex; }
+    .list-head {
+      background: #0f172a;
+      color: #fff;
+      padding: 12px 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .list-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .list-row {
+      background: #fff;
+      border: 1px solid #e2e8f0;
+      border-left: 5px solid #94a3b8;
+      border-radius: 10px;
+      padding: 10px 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      cursor: pointer;
+    }
+    .list-row.off_route { border-left-color: #dc2626; background: #fff5f5; }
+    .list-row.stale { border-left-color: #d97706; background: #fffbeb; }
+    .list-row.on_route, .list-row.at_post { border-left-color: #16a34a; }
+    .list-row.finished { border-left-color: #2563eb; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="title-wrap">
+      <div class="title" id="bike-header-title">🚲 Fietsploeg</div>
+      <div class="freshness" id="freshness-label">Verbinden...</div>
+    </div>
+    <div class="top-actions">
+      <button class="icon-btn" id="btn-open-list">📋 Lijst</button>
+      <button class="icon-btn" id="btn-refresh">🔄 Ververs</button>
+    </div>
+  </header>
+
+  <div class="attention-bar all-ok" id="attention-bar">
+    Laden...
+  </div>
+
+  <div class="map-wrap">
+    <div id="map"></div>
+    <div class="fab-stack">
+      <button class="fab" id="fab-my-loc" title="Zoom naar mijn locatie">📍</button>
+      <button class="fab" id="fab-fit-route" title="Toon hele route">🎯</button>
+    </div>
+  </div>
+
+  <!-- Bottom Action Sheet for selected group -->
+  <div class="sheet" id="group-sheet">
+    <div class="sheet-head">
+      <div>
+        <div class="sheet-title" id="sheet-title">Groep</div>
+        <div style="margin-top:4px;"><span class="badge" id="sheet-status"></span></div>
+      </div>
+      <button class="icon-btn" id="btn-close-sheet" style="background:#f1f5f9;color:#0f172a;border-color:#cbd5e1;">✕</button>
+    </div>
+    <div id="sheet-return-box"></div>
+    <div class="info-grid" id="sheet-info-grid"></div>
+    <div class="nav-btns" id="sheet-nav-btns"></div>
+  </div>
+
+  <!-- Full Groups List Modal -->
+  <div class="list-overlay" id="list-overlay">
+    <div class="list-head">
+      <strong style="font-size:16px;">📋 Alle groepen (gesorteerd op aandacht &amp; afstand)</strong>
+      <button class="icon-btn" id="btn-close-list">✕ Sluit</button>
+    </div>
+    <div class="list-body" id="list-body"></div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    let appState = null;
+    let lastFetchOkMs = null;
+    let selectedGroupId = null;
+    let myLatLng = null;
+    let hasFittedOnce = false;
+    let lastRouteSig = null;
+
+    let map, routeLayer, postsLayer, scoutsLayer, bikesLayer, returnLineLayer, myLocMarker;
+
+    function esc(s) {
+      return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    function haversineM(lat1, lon1, lat2, lon2) {
+      const R = 6371000;
+      const toRad = Math.PI / 180;
+      const dLat = (lat2 - lat1) * toRad;
+      const dLon = (lon2 - lon1) * toRad;
+      const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * toRad) * Math.cos(lat2 * toRad) * Math.sin(dLon / 2) ** 2;
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function fmtDist(m) {
+      if (m == null || !Number.isFinite(m)) return '—';
+      if (m < 1000) return `${Math.round(m)} m`;
+      return `${(m / 1000).toFixed(2).replace('.', ',')} km`;
+    }
+
+    function fmtAgo(mins) {
+      if (mins == null) return 'geen';
+      if (mins < 1) return 'zojuist';
+      if (mins < 60) return `${Math.round(mins)} min geleden`;
+      return `${Math.floor(mins / 60)}u ${Math.round(mins % 60)}m geleden`;
+    }
+
+    function distFromMe(pt) {
+      if (!myLatLng || !pt) return null;
+      return haversineM(myLatLng.lat, myLatLng.lon, pt.lat, pt.lon);
+    }
+
+    function navUrl(lat, lon) {
+      return `https://www.google.com/maps/dir/?api=1&destination=${lat},${lon}&travelmode=bicycling`;
+    }
+
+    function initMap() {
+      map = L.map('map', { zoomControl: false }).setView([52.18, 5.83], 13);
+      const osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OSM' });
+      const topo = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', { maxZoom: 17, attribution: '&copy; OpenTopoMap' });
+      const sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: '&copy; Esri' });
+      osm.addTo(map);
+      L.control.layers({ 'Kaart': osm, 'Topo': topo, 'Satelliet': sat }, null, { position: 'topright' }).addTo(map);
+
+      routeLayer = L.layerGroup().addTo(map);
+      postsLayer = L.layerGroup().addTo(map);
+      returnLineLayer = L.layerGroup().addTo(map);
+      scoutsLayer = L.layerGroup().addTo(map);
+      bikesLayer = L.layerGroup().addTo(map);
+
+      map.on('click', () => closeSheet());
+    }
+
+    function startMyGps() {
+      if (!navigator.geolocation) return;
+      navigator.geolocation.watchPosition(
+        (pos) => {
+          myLatLng = { lat: pos.coords.latitude, lon: pos.coords.longitude };
+          document.getElementById('fab-my-loc').classList.add('active');
+          const icon = L.divIcon({ className: '', html: '<div class="my-gps-dot"></div>', iconSize: [18, 18], iconAnchor: [9, 9] });
+          if (!myLocMarker) {
+            myLocMarker = L.marker([myLatLng.lat, myLatLng.lon], { icon, zIndexOffset: 950 }).addTo(map);
+          } else {
+            myLocMarker.setLatLng([myLatLng.lat, myLatLng.lon]);
+          }
+          if (appState) {
+            renderAttentionBar();
+            if (selectedGroupId) renderSheet(selectedGroupId);
+          }
+        },
+        () => {},
+        { enableHighAccuracy: true, maximumAge: 10000, timeout: 15000 }
+      );
+    }
+
+    function renderRoute() {
+      const route = appState?.route;
+      if (!route) return;
+      const sig = route.importedAt || 'route';
+      if (sig === lastRouteSig) return;
+      lastRouteSig = sig;
+
+      routeLayer.clearLayers();
+      postsLayer.clearLayers();
+
+      if (route.trackPoints?.length > 1) {
+        const latlngs = route.trackPoints.map((p) => [p.lat, p.lon]);
+        L.polyline(latlngs, { color: '#ffffff', weight: 7, opacity: 0.9 }).addTo(routeLayer);
+        L.polyline(latlngs, { color: '#2563eb', weight: 4, opacity: 0.95 }).addTo(routeLayer);
+        if (!hasFittedOnce) {
+          map.fitBounds(L.latLngBounds(latlngs), { padding: [30, 30] });
+          hasFittedOnce = true;
+        }
+      }
+
+      for (const p of route.posts || []) {
+        const icon = L.divIcon({
+          className: '',
+          html: `<div class="post-marker">🚩 ${esc(p.name)}</div>`,
+          iconSize: null,
+          iconAnchor: [14, 10],
+        });
+        L.marker([p.lat, p.lon], { icon, zIndexOffset: 150 }).addTo(postsLayer);
+      }
+    }
+
+    function renderMarkers() {
+      scoutsLayer.clearLayers();
+      bikesLayer.clearLayers();
+
+      for (const g of appState?.groups || []) {
+        if (!g.lastPoint) continue;
+        const isSel = g.id === selectedGroupId;
+        const cls = g.status === 'off_route' ? 'off-route' : g.status === 'stale' ? 'stale' : '';
+        const bg = g.status === 'off_route' ? '#dc2626' : g.color;
+        const size = isSel ? 36 : 30;
+        const icon = L.divIcon({
+          className: '',
+          html: `<div class="scout-marker ${cls}" style="width:${size}px;height:${size}px;background:${bg};${isSel ? 'border-color:#facc15;' : ''}">${esc(g.shortCode)}</div>`,
+          iconSize: [size, size],
+          iconAnchor: [size / 2, size / 2],
+        });
+        const m = L.marker([g.lastPoint.lat, g.lastPoint.lon], {
+          icon,
+          zIndexOffset: isSel ? 900 : g.status === 'off_route' ? 700 : 350,
+        }).addTo(scoutsLayer);
+        m.on('click', (ev) => {
+          L.DomEvent.stopPropagation(ev);
+          selectGroup(g.id, false);
+        });
+      }
+
+      for (const b of appState?.bikes || []) {
+        if (!b.lastPoint) continue;
+        const icon = L.divIcon({
+          className: '',
+          html: `<div class="bike-marker" style="background:${esc(b.color)};">🚲 ${esc(b.shortCode)}</div>`,
+          iconSize: null,
+          iconAnchor: [24, 14],
+        });
+        L.marker([b.lastPoint.lat, b.lastPoint.lon], { icon, zIndexOffset: 800 })
+          .bindPopup(`<strong>🚲 ${esc(b.name)}</strong><br/>${esc(b.statusLabel)}${b.battery != null ? `<br/>Accu: ${b.battery}%` : ''}`)
+          .addTo(bikesLayer);
+      }
+    }
+
+    function renderAttentionBar() {
+      const bar = document.getElementById('attention-bar');
+      const needsHelp = (appState?.groups || []).filter(
+        (g) => g.pointCount > 0 && (g.status === 'off_route' || g.status === 'stale' || g.status === 'stationary')
+      );
+
+      if (needsHelp.length === 0) {
+        bar.className = 'attention-bar all-ok';
+        bar.textContent = '✅ Alle actieve groepen lopen netjes op de route';
+        return;
+      }
+
+      // Sort by off_route first, then closest to the cyclist!
+      needsHelp.sort((a, b) => {
+        const pa = a.status === 'off_route' ? 0 : a.status === 'stale' ? 1 : 2;
+        const pb = b.status === 'off_route' ? 0 : b.status === 'stale' ? 1 : 2;
+        if (pa !== pb) return pa - pb;
+        const da = distFromMe(a.lastPoint) ?? 999999;
+        const db = distFromMe(b.lastPoint) ?? 999999;
+        return da - db;
+      });
+
+      bar.className = 'attention-bar';
+      bar.innerHTML = needsHelp
+        .map((g) => {
+          const dMe = distFromMe(g.lastPoint);
+          const distTxt = dMe != null ? ` • ${fmtDist(dMe)} weg` : '';
+          return `
+            <button class="att-chip ${g.status}" data-gid="${esc(g.id)}">
+              <span>${g.status === 'off_route' ? '🚨' : g.status === 'stale' ? '📡' : '⏸️'}</span>
+              <span style="text-align:left;">
+                ${esc(g.name)}
+                <span class="sub">${esc(g.statusLabel)}${distTxt}</span>
+              </span>
+            </button>
+          `;
+        })
+        .join('');
+
+      bar.querySelectorAll('.att-chip').forEach((btn) => {
+        btn.addEventListener('click', () => selectGroup(btn.dataset.gid, true));
+      });
+    }
+
+    function drawReturnLine(g) {
+      returnLineLayer.clearLayers();
+      if (!g?.lastPoint || !g?.nearestRoutePoint) return;
+      if (g.currentDistToRouteM == null || g.currentDistToRouteM < 20) return;
+
+      const from = [g.lastPoint.lat, g.lastPoint.lon];
+      const to = [g.nearestRoutePoint.lat, g.nearestRoutePoint.lon];
+
+      L.polyline([from, to], {
+        color: '#dc2626',
+        weight: 4,
+        dashArray: '8, 7',
+        opacity: 0.95,
+      }).addTo(returnLineLayer);
+
+      // Green target dot on the GPX route
+      L.circleMarker(to, {
+        radius: 8,
+        color: '#ffffff',
+        weight: 3,
+        fillColor: '#16a34a',
+        fillOpacity: 1,
+      }).addTo(returnLineLayer);
+
+      // Midpoint distance & compass direction badge
+      const mid = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2];
+      const lbl = L.divIcon({
+        className: '',
+        html: `<div class="return-label">🧭 ${Math.round(g.currentDistToRouteM)} m ${esc(g.nearestRoutePoint.compassDir)}</div>`,
+        iconSize: null,
+        iconAnchor: [40, 12],
+      });
+      L.marker(mid, { icon: lbl, interactive: false, zIndexOffset: 920 }).addTo(returnLineLayer);
+    }
+
+    function selectGroup(groupId, pan = true) {
+      selectedGroupId = groupId;
+      renderMarkers();
+      renderSheet(groupId);
+      const g = appState?.groups?.find((x) => x.id === groupId);
+      if (g) {
+        drawReturnLine(g);
+        if (pan && g.lastPoint) {
+          if (g.nearestRoutePoint && g.currentDistToRouteM > 35) {
+            map.fitBounds(
+              L.latLngBounds([
+                [g.lastPoint.lat, g.lastPoint.lon],
+                [g.nearestRoutePoint.lat, g.nearestRoutePoint.lon],
+              ]),
+              { padding: [80, 160], maxZoom: 16 }
+            );
+          } else {
+            map.setView([g.lastPoint.lat, g.lastPoint.lon], 16, { animate: true });
+          }
+        }
+      }
+    }
+
+    function renderSheet(groupId) {
+      const g = appState?.groups?.find((x) => x.id === groupId);
+      if (!g) return;
+
+      document.getElementById('sheet-title').innerHTML = `
+        <span style="display:inline-block;width:14px;height:14px;border-radius:50%;background:${esc(g.color)};"></span>
+        ${esc(g.name)}
+      `;
+      const st = document.getElementById('sheet-status');
+      st.textContent = g.statusLabel;
+      st.className = `badge ${g.status}`;
+
+      const returnBox = document.getElementById('sheet-return-box');
+      if (g.nearestRoutePoint && g.currentDistToRouteM != null && g.currentDistToRouteM > 25) {
+        returnBox.innerHTML = `
+          <div class="return-callout">
+            🧭 Kortste weg terug naar de route: <strong>${Math.round(g.currentDistToRouteM)} m richting ${esc(g.nearestRoutePoint.compassDir)}</strong>
+          </div>
+        `;
+      } else {
+        returnBox.innerHTML = '';
+      }
+
+      const dMe = distFromMe(g.lastPoint);
+      document.getElementById('sheet-info-grid').innerHTML = `
+        <div class="info-box">
+          <div class="lbl">Afstand vanaf jou</div>
+          <div class="val">${dMe != null ? fmtDist(dMe) : 'Zet GPS aan'}</div>
+        </div>
+        <div class="info-box">
+          <div class="lbl">Laatste signaal</div>
+          <div class="val">${g.pointCount ? fmtAgo(g.minutesSinceLastFix) : 'Geen'}</div>
+        </div>
+        <div class="info-box">
+          <div class="lbl">Voortgang / Gelopen</div>
+          <div class="val">${g.routeProgressPct}% (${fmtDist(g.walkedDistM)})</div>
+        </div>
+        <div class="info-box">
+          <div class="lbl">Batterij / Volgende post</div>
+          <div class="val">${g.battery != null ? `🔋 ${g.battery}%` : '—'} • ${esc(g.nextPostName || 'Finish')}</div>
+        </div>
+      `;
+
+      const navBtns = document.getElementById('sheet-nav-btns');
+      let btnsHtml = '';
+      if (g.lastPoint) {
+        btnsHtml += `<a class="nav-btn primary" href="${navUrl(g.lastPoint.lat, g.lastPoint.lon)}" target="_blank" rel="noopener">🗺️ Navigeer naar ${esc(g.name)}</a>`;
+      }
+      if (g.nearestRoutePoint && g.currentDistToRouteM != null && g.currentDistToRouteM > 25) {
+        btnsHtml += `<a class="nav-btn green" href="${navUrl(g.nearestRoutePoint.lat, g.nearestRoutePoint.lon)}" target="_blank" rel="noopener">🧭 Navigeer naar terugzetpunt op route</a>`;
+      }
+      navBtns.innerHTML = btnsHtml;
+
+      document.getElementById('group-sheet').classList.add('open');
+    }
+
+    function closeSheet() {
+      selectedGroupId = null;
+      returnLineLayer.clearLayers();
+      document.getElementById('group-sheet').classList.remove('open');
+      renderMarkers();
+    }
+
+    function renderListOverlay() {
+      const body = document.getElementById('list-body');
+      const groups = [...(appState?.groups || [])];
+      const prio = (s) => (s === 'off_route' ? 0 : s === 'stale' ? 1 : s === 'stationary' ? 2 : s === 'on_route' || s === 'at_post' ? 3 : s === 'finished' ? 4 : 5);
+      groups.sort((a, b) => {
+        const p = prio(a.status) - prio(b.status);
+        if (p !== 0) return p;
+        const da = distFromMe(a.lastPoint) ?? 999999;
+        const db = distFromMe(b.lastPoint) ?? 999999;
+        if (da !== db) return da - db;
+        return a.name.localeCompare(b.name, 'nl');
+      });
+
+      body.innerHTML = groups
+        .map((g) => {
+          const dMe = distFromMe(g.lastPoint);
+          return `
+            <div class="list-row ${g.status}" data-gid="${esc(g.id)}">
+              <div>
+                <strong>${esc(g.name)}</strong>
+                <div style="font-size:12px;color:#64748b;margin-top:2px;">
+                  ${esc(g.statusLabel)} • ${g.routeProgressPct}%${dMe != null ? ` • <strong>${fmtDist(dMe)} weg</strong>` : ''}
+                </div>
+              </div>
+              <span style="font-size:12px;color:#64748b;">${g.pointCount ? fmtAgo(g.minutesSinceLastFix) : '—'}</span>
+            </div>
+          `;
+        })
+        .join('');
+
+      body.querySelectorAll('.list-row').forEach((row) => {
+        row.addEventListener('click', () => {
+          document.getElementById('list-overlay').classList.remove('open');
+          selectGroup(row.dataset.gid, true);
+        });
+      });
+    }
+
+    function updateFreshnessLabel() {
+      const el = document.getElementById('freshness-label');
+      if (!lastFetchOkMs) {
+        el.textContent = 'Geen verbinding met server';
+        el.className = 'freshness offline';
+        return;
+      }
+      const sec = Math.floor((Date.now() - lastFetchOkMs) / 1000);
+      if (sec < 45) {
+        el.textContent = 'Bijgewerkt: zojuist';
+        el.className = 'freshness';
+      } else {
+        const min = Math.floor(sec / 60);
+        el.textContent = `Laatste update: ${min} min geleden`;
+        el.className = min >= 3 ? 'freshness stale' : 'freshness';
+      }
+    }
+
+    async function fetchState() {
+      try {
+        const res = await fetch('/api/state', { cache: 'no-store' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        appState = await res.json();
+        lastFetchOkMs = Date.now();
+
+        document.getElementById('bike-header-title').textContent = `🚲 Fietsploeg — ${appState.hikeName || 'Hike'}`;
+        renderRoute();
+        renderMarkers();
+        renderAttentionBar();
+        updateFreshnessLabel();
+        if (selectedGroupId) {
+          renderSheet(selectedGroupId);
+          const g = appState.groups.find((x) => x.id === selectedGroupId);
+          if (g) drawReturnLine(g);
+        }
+        if (document.getElementById('list-overlay').classList.contains('open')) {
+          renderListOverlay();
+        }
+      } catch {
+        updateFreshnessLabel();
+      }
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      initMap();
+      startMyGps();
+      fetchState();
+
+      // SSE live updates + 15s fallback poll for spotty mobile connections
+      const es = new EventSource('/api/events');
+      es.addEventListener('update', fetchState);
+      setInterval(fetchState, 15000);
+      setInterval(updateFreshnessLabel, 10000);
+
+      document.getElementById('btn-refresh').addEventListener('click', fetchState);
+      document.getElementById('btn-close-sheet').addEventListener('click', closeSheet);
+      document.getElementById('btn-open-list').addEventListener('click', () => {
+        renderListOverlay();
+        document.getElementById('list-overlay').classList.add('open');
+      });
+      document.getElementById('btn-close-list').addEventListener('click', () => {
+        document.getElementById('list-overlay').classList.remove('open');
+      });
+      document.getElementById('fab-my-loc').addEventListener('click', () => {
+        if (myLatLng) {
+          map.setView([myLatLng.lat, myLatLng.lon], 16, { animate: true });
+        } else {
+          alert('GPS-locatie is nog niet beschikbaar. Geef je browser toestemming voor locatie.');
+        }
+      });
+      document.getElementById('fab-fit-route').addEventListener('click', () => {
+        const pts = appState?.route?.trackPoints;
+        if (pts?.length > 1) {
+          map.fitBounds(L.latLngBounds(pts.map((p) => [p.lat, p.lon])), { padding: [30, 30] });
+        }
+      });
+    });
+  </script>
+</body>
+</html>

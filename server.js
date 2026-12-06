@@ -14,7 +14,7 @@ const os = require('node:os');
 
 const { HikeStore } = require('./src/store');
 const { parseGpx, buildGroupGpx } = require('./src/gpx');
-const { computeGroupStats, buildStatsCsv } = require('./src/analytics');
+const { computeGroupStats, computeBikeStats, buildStatsCsv } = require('./src/analytics');
 const { parseIncomingTrackRequest } = require('./src/ingest');
 const { HikeSimulator } = require('./src/simulator');
 
@@ -103,7 +103,12 @@ function buildFullStateSnapshot() {
     return computeGroupStats(g, pts, route, settings, now);
   });
 
-  // Sort summary counts
+  const bikes = (store.state.bikes || []).map((b) => {
+    const pts = store.getGroupPoints(b.id);
+    return computeBikeStats(b, pts, settings, now);
+  });
+
+  // Sort summary counts (scouts only — bikes excluded!)
   const summary = {
     totalGroups: groups.length,
     activeGroups: groups.filter((g) => g.pointCount > 0 && g.status !== 'finished').length,
@@ -113,6 +118,7 @@ function buildFullStateSnapshot() {
     stationaryCount: groups.filter((g) => g.status === 'stationary').length,
     finishedCount: groups.filter((g) => g.status === 'finished').length,
     notStartedCount: groups.filter((g) => g.status === 'not_started').length,
+    activeBikesCount: bikes.filter((b) => b.status === 'active').length,
   };
 
   return {
@@ -123,6 +129,7 @@ function buildFullStateSnapshot() {
     settings,
     route,
     groups,
+    bikes,
     summary,
     recentPings: recentPings.slice(0, 25),
     simulatorRunning: simulator.running,
@@ -384,6 +391,15 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    // 11b. Update fietsploeg (bikes) list
+    if (pathname === '/api/bikes' && req.method === 'POST') {
+      const body = JSON.parse(await readBody(req));
+      const bikes = store.setBikes(body.bikes || []);
+      scheduleBroadcast('bikes');
+      sendJson(res, 200, { ok: true, bikes });
+      return;
+    }
+
     // 12. Clear tracking data (all or 1 group)
     if (pathname === '/api/clear' && req.method === 'POST') {
       const bodyText = await readBody(req);
@@ -418,9 +434,15 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    // 14. Mobile group join / setup / manual check-in page (/join/groep-01)
+    // 14. Mobile group join / setup / manual check-in page (/join/groep-01 or /join/fiets-1)
     if (pathname.startsWith('/join/')) {
       serveStaticFile(res, path.join(PUBLIC_DIR, 'join.html'));
+      return;
+    }
+
+    // 14b. Mobile Fietsploeg map view (/fiets or /bike)
+    if (pathname === '/fiets' || pathname === '/fiets/' || pathname === '/bike') {
+      serveStaticFile(res, path.join(PUBLIC_DIR, 'fiets.html'));
       return;
     }
 

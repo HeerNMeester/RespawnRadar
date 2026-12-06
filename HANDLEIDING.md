@@ -74,7 +74,20 @@ Omdat dit project **nul externe afhankelijkheden** heeft en alle data opslaat in
 
 ---
 
-## 5. Tijdens en na de hike
+## 5. Fietsploeg (controle & verdwaalde groepen terugzetten)
+
+- **Aparte trackers (`fiets-1`, `fiets-2`):** standaard staan er 2 fietsploegen ingesteld (aanpasbaar onder **⚙️ GPX, Groepen & Setup → 🚲 Fietsploeg**). Zet op hun telefoon gewoon **Traccar Client** aan met ID `fiets-1` / `fiets-2` (of scan hun paarse start-kaart).
+  - Ze verschijnen op de kaart als duidelijk **🚲 F1 / F2**-icoon.
+  - Ze krijgen **geen** van-route waarschuwing en tellen **niet** mee in scout-statistieken of Excel-exports.
+  - Op de hoofdwacht zie je bij elke groep direct welke fietsploeg het dichtst in de buurt fietst (handig voor over de porto!).
+- **Mobiele Fietsploeg-kaart (`/fiets`):** scan de `/fiets` QR-code onder *Setup* op de telefoon van de fietsploeg:
+  - Grote kaart met eigen GPS-positie, alle 30 groepen, de GPX-route en posten.
+  - **Aandachtsbalk bovenaan:** groepen die van route af zijn, stilstaan of geen bereik hebben — automatisch gesorteerd op afstand vanaf de fietser.
+  - **Terugzet-lijn & 1-tik navigatie:** tik op een groep voor een rode stippellijn naar het **dichtstbijzijnde punt op de GPX-route** (met afstand + windrichting, bijv. `140 m richting NW`) én directe knoppen om via Google Maps fietsnavigatie naar de groep of het terugzetpunt te fietsen.
+
+---
+
+## 6. Tijdens en na de hike
 
 - **Live Kaart:** groepen die van de GPX-route afwijken springen automatisch bovenaan met een rode knipperende marker. Klik op een groep voor hun volledige gelopen spoor, afwijking in meters, postentijden en batterijpercentage.
 - **Slecht bereik:** als een groep door een bos zonder 4G loopt, zie je ze oranje worden ("Geen signaal — 14 min geleden"). Zodra ze weer even bereik hebben stuurt Traccar Client de volledige opgespaarde buffer door en worden alle gemiste route- en postentijden automatisch met terugwerkende kracht aangevuld.

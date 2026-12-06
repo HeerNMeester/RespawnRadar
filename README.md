@@ -7,7 +7,8 @@ Een gratis, lokaal draaiende en draagbare (portable) **live GPS-tracker & GPX-st
 - **GPX-route & Posten** — laadt direct je `.gpx`-route (`<trk>`/`<rte>`) en posten (`<wpt>`) op OpenStreetMap, OpenTopoMap en Satelliet.
 - **Live controle** — kleurcodes voor *op route*, *van route af* (rood knipperend), *geen signaal* (minuten sinds laatste ping) en *stilstand*.
 - **Statistieken & Export** — gelopen afstand, snelheid, afwijking, automatische aankomst-/vertrek-/etappetijden per post, Excel CSV-export en GPX-export per groep.
-- **Start-kaarten & QR-codes** — printbare QR-kaarten per groep met mobiele instructiepagina en handmatige nood-check-in.
+- **🚲 Fietsploeg-ondersteuning** — aparte fietsploeg-trackers (`fiets-1`, `fiets-2`) met eigen icoon buiten de scout-statistieken, plus een speciale mobiele **`/fiets`**-kaart met aandachtsgroepen op afstand, terugzet-lijn naar de GPX-route (afstand + windrichting) en 1-tik fietsnavigatie.
+- **Start-kaarten & QR-codes** — printbare QR-kaarten per groep en fietsploeg met mobiele instructiepagina en handmatige nood-check-in.
 
 ## Snel starten
 

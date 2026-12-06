@@ -16,8 +16,10 @@ let routeLayerGroup = null;
 let postsLayerGroup = null;
 let postCirclesLayerGroup = null;
 let markersLayerGroup = null;
+let bikesLayerGroup = null;
 let selectedTrackLayerGroup = null;
 const groupMarkers = new Map();
+const bikeMarkers = new Map();
 
 // ---------- Helpers ----------
 
@@ -132,6 +134,7 @@ function initMap() {
   postsLayerGroup = L.layerGroup().addTo(map);
   selectedTrackLayerGroup = L.layerGroup().addTo(map);
   markersLayerGroup = L.layerGroup().addTo(map);
+  bikesLayerGroup = L.layerGroup().addTo(map);
 }
 
 // ---------- Render Route & Posts ----------
@@ -278,6 +281,90 @@ function renderGroupMarkers() {
       groupMarkers.delete(id);
     }
   }
+
+  // Render Fietsploeg (bike) markers
+  const bikes = appState?.bikes || [];
+  const activeBikeIds = new Set();
+  for (const b of bikes) {
+    if (!b.lastPoint) continue;
+    activeBikeIds.add(b.id);
+    const icon = L.divIcon({
+      className: '',
+      html: `<div class="bike-marker" style="background:${escapeHtml(b.color)};${b.status === 'stale' ? 'opacity:0.7;border-style:dashed;' : ''}">🚲 ${escapeHtml(b.shortCode)}</div>`,
+      iconSize: null,
+      iconAnchor: [24, 14],
+    });
+    const pos = [b.lastPoint.lat, b.lastPoint.lon];
+    let bm = bikeMarkers.get(b.id);
+    if (!bm) {
+      bm = L.marker(pos, { icon, zIndexOffset: 900 }).addTo(bikesLayerGroup);
+      bikeMarkers.set(b.id, bm);
+    } else {
+      bm.setLatLng(pos);
+      bm.setIcon(icon);
+    }
+    bm.bindTooltip(
+      `<strong>🚲 ${escapeHtml(b.name)}</strong> — ${escapeHtml(b.statusLabel)}<br/>` +
+        `Gefietst: ${fmtKm(b.cycledDistM)} • ${fmtAgo(b.minutesSinceLastFix)}${b.battery != null ? ` • 🔋${b.battery}%` : ''}`,
+      { direction: 'top', offset: [0, -14] }
+    );
+  }
+  for (const [id, bm] of bikeMarkers.entries()) {
+    if (!activeBikeIds.has(id)) {
+      bikesLayerGroup.removeLayer(bm);
+      bikeMarkers.delete(id);
+    }
+  }
+}
+
+function haversineClientM(lat1, lon1, lat2, lon2) {
+  const R = 6371000;
+  const toRad = Math.PI / 180;
+  const dLat = (lat2 - lat1) * toRad;
+  const dLon = (lon2 - lon1) * toRad;
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * toRad) * Math.cos(lat2 * toRad) * Math.sin(dLon / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function findNearestBike(point) {
+  if (!point || !appState?.bikes?.length) return null;
+  let best = null;
+  for (const b of appState.bikes) {
+    if (!b.lastPoint) continue;
+    const d = haversineClientM(point.lat, point.lon, b.lastPoint.lat, b.lastPoint.lon);
+    if (!best || d < best.distM) {
+      best = { bike: b, distM: Math.round(d) };
+    }
+  }
+  return best;
+}
+
+function renderBikeStrip() {
+  const strip = document.getElementById('bike-strip');
+  const row = document.getElementById('bike-chip-row');
+  const bikes = appState?.bikes || [];
+  if (bikes.length === 0) {
+    strip.style.display = 'none';
+    return;
+  }
+  strip.style.display = 'flex';
+  row.innerHTML = bikes
+    .map((b) => {
+      const dot = b.status === 'active' ? '🟢' : b.status === 'stale' ? '🟠' : '⚪';
+      return `<button class="bike-chip" data-bike-id="${escapeHtml(b.id)}">${dot} 🚲 ${escapeHtml(b.name)}</button>`;
+    })
+    .join('');
+
+  row.querySelectorAll('.bike-chip').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const b = bikes.find((x) => x.id === btn.dataset.bikeId);
+      if (b?.lastPoint) {
+        map.setView([b.lastPoint.lat, b.lastPoint.lon], 15, { animate: true });
+      } else {
+        showToast(`${b?.name || 'Fietsploeg'} heeft nog geen GPS-signaal gestuurd.`);
+      }
+    });
+  });
 }
 
 // ---------- Render Sidebar List ----------
@@ -404,6 +491,24 @@ function drawSelectedGroupTrack(group, points) {
   })
     .bindTooltip(`Start ${escapeHtml(group.name)} (${fmtTime(points[0].ts)})`)
     .addTo(selectedTrackLayerGroup);
+
+  // Return-to-route dashed line when group is off the route (> 25m)
+  if (group.lastPoint && group.nearestRoutePoint && group.currentDistToRouteM > 25) {
+    const from = [group.lastPoint.lat, group.lastPoint.lon];
+    const to = [group.nearestRoutePoint.lat, group.nearestRoutePoint.lon];
+    L.polyline([from, to], { color: '#dc2626', weight: 3.5, dashArray: '7, 6', opacity: 0.95 }).addTo(selectedTrackLayerGroup);
+    L.circleMarker(to, { radius: 7, color: '#fff', weight: 2.5, fillColor: '#16a34a', fillOpacity: 1 })
+      .bindTooltip('Kortste terugzetpunt op route')
+      .addTo(selectedTrackLayerGroup);
+    const mid = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2];
+    const lbl = L.divIcon({
+      className: '',
+      html: `<div class="return-label">🧭 ${Math.round(group.currentDistToRouteM)} m ${escapeHtml(group.nearestRoutePoint.compassDir)}</div>`,
+      iconSize: null,
+      iconAnchor: [38, 11],
+    });
+    L.marker(mid, { icon: lbl, interactive: false, zIndexOffset: 950 }).addTo(selectedTrackLayerGroup);
+  }
 }
 
 function renderDrawer(g, points) {
@@ -438,12 +543,26 @@ function renderDrawer(g, points) {
         .join('')
     : '<div class="muted">Geen posten (&lt;wpt&gt;) in GPX-bestand.</div>';
 
+  const nearestBike = findNearestBike(g.lastPoint);
+  const returnInfoHtml =
+    g.nearestRoutePoint && g.currentDistToRouteM != null && g.currentDistToRouteM > 25
+      ? `<div style="background:#fef2f2;border:1px solid #fecaca;color:#991b1b;border-radius:8px;padding:8px 10px;font-size:12.5px;font-weight:700;">
+           🧭 Kortste weg terug naar route: <strong>${Math.round(g.currentDistToRouteM)} m richting ${escapeHtml(g.nearestRoutePoint.compassDir)}</strong>
+           ${nearestBike ? `<div style="margin-top:4px;color:#6b21a8;">🚲 Dichtstbijzijnde fietsploeg: <strong>${escapeHtml(nearestBike.bike.name)}</strong> (${nearestBike.distM < 1000 ? `${nearestBike.distM} m` : fmtKm(nearestBike.distM)})</div>` : ''}
+         </div>`
+      : nearestBike
+        ? `<div style="background:#faf5ff;border:1px solid #e9d5ff;color:#6b21a8;border-radius:8px;padding:7px 10px;font-size:12px;font-weight:600;">
+             🚲 Dichtstbijzijnde fietsploeg: <strong>${escapeHtml(nearestBike.bike.name)}</strong> (${nearestBike.distM < 1000 ? `${nearestBike.distM} m` : fmtKm(nearestBike.distM)})
+           </div>`
+        : '';
+
   body.innerHTML = `
     <div style="display:flex;gap:6px;flex-wrap:wrap;">
       ${g.lastPoint ? `<button class="btn btn-sm btn-primary" id="btn-drawer-zoom">📍 Zoom op groep</button>` : ''}
       <a class="btn btn-sm" href="/api/group/${encodeURIComponent(g.id)}/gpx" download>📥 Download GPX</a>
       <button class="btn btn-sm" id="btn-drawer-clear">🗑️ Wis punten</button>
     </div>
+    ${returnInfoHtml}
 
     <div class="stat-grid">
       <div class="stat-box">
@@ -686,10 +805,24 @@ function renderSetupView() {
     document.getElementById('groups-textarea').value = (appState.groups || [])
       .map((g) => `${g.id};${g.name}`)
       .join('\n');
+    document.getElementById('bikes-textarea').value = (appState.bikes || [])
+      .map((b) => `${b.id};${b.name}`)
+      .join('\n');
   }
 
   const baseUrl = getBasePublicUrl();
   document.getElementById('traccar-endpoint-display').textContent = `${baseUrl}/osmand`;
+  const fietsUrl = `${baseUrl}/fiets`;
+  document.getElementById('fiets-url-display').textContent = fietsUrl;
+  const fietsQrBox = document.getElementById('fiets-qr-box');
+  if (fietsQrBox && typeof window.qrcode === 'function') {
+    try {
+      const qr = window.qrcode(0, 'M');
+      qr.addData(fietsUrl);
+      qr.make();
+      fietsQrBox.innerHTML = qr.createSvgTag({ cellSize: 2.5, margin: 2 });
+    } catch {}
+  }
   document.getElementById('local-urls-info').innerHTML =
     `Lokaal bereikbaar op: ${(appState.localUrls || []).map((u) => `<code>${escapeHtml(u)}</code>`).join(' • ')}`;
 
@@ -719,9 +852,12 @@ function renderSetupView() {
 function renderQrCards() {
   const grid = document.getElementById('qr-grid');
   const baseUrl = getBasePublicUrl();
-  const groups = appState.groups || [];
+  const trackers = [
+    ...(appState.bikes || []).map((b) => ({ ...b, isBike: true })),
+    ...(appState.groups || []).map((g) => ({ ...g, isBike: false })),
+  ];
 
-  grid.innerHTML = groups
+  grid.innerHTML = trackers
     .map((g) => {
       const joinUrl = `${baseUrl}/join/${encodeURIComponent(g.id)}`;
       const connected = g.pointCount > 0;
@@ -740,8 +876,8 @@ function renderQrCards() {
       }
 
       return `
-        <div class="qr-card ${connected ? 'connected' : ''}">
-          <div class="qr-card-title">${escapeHtml(g.name)}</div>
+        <div class="qr-card ${connected ? 'connected' : ''}" ${g.isBike ? 'style="border-color:#a855f7;"' : ''}>
+          <div class="qr-card-title">${g.isBike ? '🚲 ' : ''}${escapeHtml(g.name)}</div>
           <div class="qr-card-id">ID: ${escapeHtml(g.id)}</div>
           <div class="qr-box">${qrHtml}</div>
           <div style="font-size:11px;color:#475569;word-break:break-all;">
@@ -766,6 +902,7 @@ async function fetchState() {
     renderRouteOnMap();
     renderGroupMarkers();
     renderSidebar();
+    renderBikeStrip();
     renderStatsView();
     renderSetupView();
 
@@ -947,6 +1084,44 @@ function wireEvents() {
     const txt = document.getElementById('traccar-endpoint-display').textContent;
     navigator.clipboard?.writeText(txt);
     showToast('Traccar Server-URL gekopieerd!', 'success');
+  });
+
+  document.getElementById('btn-copy-fiets-url').addEventListener('click', () => {
+    const txt = document.getElementById('fiets-url-display').textContent;
+    navigator.clipboard?.writeText(txt);
+    showToast('Fietsploeg-link gekopieerd!', 'success');
+  });
+
+  // Save bikes
+  document.getElementById('btn-save-bikes').addEventListener('click', async () => {
+    const lines = document
+      .getElementById('bikes-textarea')
+      .value.split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+
+    const bikes = lines.map((line, idx) => {
+      const num = idx + 1;
+      if (line.includes(';')) {
+        const [idPart, ...rest] = line.split(';');
+        const name = rest.join(';').trim() || idPart.trim();
+        return { id: idPart.trim(), name, shortCode: `F${num}` };
+      }
+      return { id: `fiets-${num}`, name: line, shortCode: `F${num}` };
+    });
+
+    try {
+      await apiJson('/api/bikes', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ bikes }),
+      });
+      setupInitialized = false;
+      showToast(`${bikes.length} fietsploeg(en) opgeslagen!`, 'success');
+      await fetchState();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
   });
 
   // Save thresholds

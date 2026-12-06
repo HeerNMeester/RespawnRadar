@@ -159,9 +159,10 @@
         const base = (data.publicUrl || window.location.origin).replace(/\/+$/, '');
         document.getElementById('box-url').textContent = `${base}/osmand`;
 
-        const g = (data.groups || []).find((x) => x.id === groupId);
+        const g = (data.groups || []).find((x) => x.id === groupId) || (data.bikes || []).find((x) => x.id === groupId);
         if (g) {
-          document.getElementById('group-title').textContent = `${g.name} (${g.id})`;
+          const prefix = g.role === 'bike' ? '🚲 ' : '';
+          document.getElementById('group-title').textContent = `${prefix}${g.name} (${g.id})`;
           const box = document.getElementById('live-status');
           if (g.pointCount > 0) {
             const t = new Date(g.lastSeenMs).toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit', second: '2-digit' });

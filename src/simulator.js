@@ -56,6 +56,14 @@ class HikeSimulator {
       };
     });
 
+    this.bikeAgents = (this.store.state.bikes || []).map((b, idx) => ({
+      bikeId: b.id,
+      distM: Math.min(prepared.totalDistM * 0.6, (idx + 1) * 1800),
+      dir: idx % 2 === 0 ? 1 : -1,
+      speedMps: 4.5, // ~16 km/h cycling speed
+      battery: 94 - idx * 7,
+    }));
+
     // Seed an initial trail of 5 historical points per group so stats & trails appear immediately
     const initialPoints = [];
     for (let step = 5; step >= 1; step--) {
@@ -74,6 +82,19 @@ class HikeSimulator {
           source: 'simulator',
         });
       }
+    }
+    for (const b of this.bikeAgents) {
+      const pos = this._pointAtDist(b.distM, { isOffRoute: false });
+      initialPoints.push({
+        deviceId: b.bikeId,
+        lat: pos.lat + 0.0004,
+        lon: pos.lon - 0.0003,
+        ts: now - 30000,
+        speed: b.speedMps,
+        accuracy: 7,
+        batt: b.battery,
+        source: 'simulator',
+      });
     }
     const added = this.store.addPoints(initialPoints);
     if (added.length && this.onPointsAdded) this.onPointsAdded(added);
@@ -165,6 +186,28 @@ class HikeSimulator {
       } else {
         batch.push(pt);
       }
+    }
+
+    for (const b of this.bikeAgents || []) {
+      b.distM += b.dir * b.speedMps * dtSimSec;
+      if (b.distM >= this.prepared.totalDistM) {
+        b.distM = this.prepared.totalDistM;
+        b.dir = -1;
+      } else if (b.distM <= 0) {
+        b.distM = 0;
+        b.dir = 1;
+      }
+      const pos = this._pointAtDist(b.distM, { isOffRoute: false });
+      batch.push({
+        deviceId: b.bikeId,
+        lat: pos.lat + 0.00045,
+        lon: pos.lon - 0.00035,
+        ts: now,
+        speed: b.speedMps,
+        accuracy: 6,
+        batt: b.battery,
+        source: 'simulator',
+      });
     }
 
     if (batch.length > 0) {
