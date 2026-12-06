@@ -19,7 +19,7 @@ const { parseIncomingTrackRequest } = require('./src/ingest');
 const { HikeSimulator } = require('./src/simulator');
 
 const PORT = Number(process.env.PORT) || 3000;
-const HOST = process.env.HOST || undefined;
+const HOST = process.env.HOST || '0.0.0.0';
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const DATA_DIR = path.join(__dirname, 'data');
 const SAMPLE_GPX_PATH = path.join(__dirname, 'samples', 'veluwe-scouting-hike-12km.gpx');
