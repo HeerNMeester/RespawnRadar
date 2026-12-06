@@ -776,6 +776,40 @@ function renderStatsView() {
 
 let setupInitialized = false;
 
+function normalizePublicUrl(raw) {
+  let u = String(raw || '').trim().replace(/\/+$/, '');
+  if (u && !/^https?:\/\//i.test(u) && u.includes('.')) {
+    u = `https://${u}`;
+  }
+  return u;
+}
+
+function updateUrlPreviews(overrideBaseUrl = null) {
+  const inputEl = document.getElementById('input-public-url');
+  const rawInput = overrideBaseUrl != null ? overrideBaseUrl : inputEl?.value;
+  const cleaned = normalizePublicUrl(rawInput);
+  const baseUrl = cleaned || getBasePublicUrl();
+
+  const traccarEl = document.getElementById('traccar-endpoint-display');
+  if (traccarEl) traccarEl.textContent = `${baseUrl}/osmand`;
+
+  const fietsUrl = `${baseUrl}/fiets`;
+  const fietsEl = document.getElementById('fiets-url-display');
+  if (fietsEl) fietsEl.textContent = fietsUrl;
+
+  const fietsQrBox = document.getElementById('fiets-qr-box');
+  if (fietsQrBox && typeof window.qrcode === 'function') {
+    try {
+      const qr = window.qrcode(0, 'L');
+      qr.addData(fietsUrl);
+      qr.make();
+      fietsQrBox.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 16, scalable: true });
+    } catch {}
+  }
+
+  renderQrCards(baseUrl);
+}
+
 function renderSetupView() {
   const route = appState.route;
   const gpxBox = document.getElementById('gpx-info-box');
@@ -810,19 +844,6 @@ function renderSetupView() {
       .join('\n');
   }
 
-  const baseUrl = getBasePublicUrl();
-  document.getElementById('traccar-endpoint-display').textContent = `${baseUrl}/osmand`;
-  const fietsUrl = `${baseUrl}/fiets`;
-  document.getElementById('fiets-url-display').textContent = fietsUrl;
-  const fietsQrBox = document.getElementById('fiets-qr-box');
-  if (fietsQrBox && typeof window.qrcode === 'function') {
-    try {
-      const qr = window.qrcode(0, 'L');
-      qr.addData(fietsUrl);
-      qr.make();
-      fietsQrBox.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 16, scalable: true });
-    } catch {}
-  }
   document.getElementById('local-urls-info').innerHTML =
     `Lokaal bereikbaar op: ${(appState.localUrls || []).map((u) => `<code>${escapeHtml(u)}</code>`).join(' • ')}`;
 
@@ -846,12 +867,12 @@ function renderSetupView() {
       .join('');
   }
 
-  renderQrCards();
+  updateUrlPreviews();
 }
 
-function renderQrCards() {
+function renderQrCards(overrideBaseUrl = null) {
   const grid = document.getElementById('qr-grid');
-  const baseUrl = getBasePublicUrl();
+  const baseUrl = overrideBaseUrl || getBasePublicUrl();
   const trackers = [
     ...(appState.bikes || []).map((b) => ({ ...b, isBike: true })),
     ...(appState.groups || []).map((g) => ({ ...g, isBike: false })),
@@ -1062,15 +1083,22 @@ function wireEvents() {
     fileInput.value = '';
   });
 
+  // Live update copy boxes & QR codes while typing/pasting Tunnel URL
+  document.getElementById('input-public-url').addEventListener('input', (e) => {
+    updateUrlPreviews(e.target.value);
+  });
+
   // Save config
   document.getElementById('btn-save-config').addEventListener('click', async () => {
     try {
+      const normalizedUrl = normalizePublicUrl(document.getElementById('input-public-url').value);
+      document.getElementById('input-public-url').value = normalizedUrl;
       await apiJson('/api/config', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           hikeName: document.getElementById('input-hike-name').value,
-          publicUrl: document.getElementById('input-public-url').value,
+          publicUrl: normalizedUrl,
         }),
       });
       showToast('Instellingen & Tunnel-URL opgeslagen!', 'success');
