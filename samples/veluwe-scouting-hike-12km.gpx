@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="Scout Hike Tracker" xmlns="http://www.topografix.com/GPX/1/1">
+  <metadata>
+    <name>Veluwe Scouting Hike (12 km voorbeeld)</name>
+    <desc>Voorbeeldroute van ca. 12 km door bos en heide met 6 posten (Start, 4 tussenposten, Finish).</desc>
+  </metadata>
+
+  <wpt lat="52.166500" lon="5.812000">
+    <name>Start - Clubhuis</name>
+    <desc>Startpunt en QR-check</desc>
+  </wpt>
+  <wpt lat="52.181000" lon="5.822500">
+    <name>Post 1 - Kompas</name>
+    <desc>Peiling schieten en stempel</desc>
+  </wpt>
+  <wpt lat="52.194500" lon="5.844000">
+    <name>Post 2 - Touwbrug</name>
+    <desc>Pionieropdracht</desc>
+  </wpt>
+  <wpt lat="52.187000" lon="5.873000">
+    <name>Post 3 - Lunch &amp; Water</name>
+    <desc>Pauzepost (20 min)</desc>
+  </wpt>
+  <wpt lat="52.169500" lon="5.859500">
+    <name>Post 4 - EHBO</name>
+    <desc>Casus onderweg</desc>
+  </wpt>
+  <wpt lat="52.165000" lon="5.816500">
+    <name>Finish - Kampterrein</name>
+    <desc>Eindpunt van de hike</desc>
+  </wpt>
+
+  <trk>
+    <name>Veluwe Scouting Hike (12 km)</name>
+    <trkseg>
+      <trkpt lat="52.166500" lon="5.812000"><ele>34</ele></trkpt>
+      <trkpt lat="52.169200" lon="5.814100"><ele>36</ele></trkpt>
+      <trkpt lat="52.172100" lon="5.816500"><ele>38</ele></trkpt>
+      <trkpt lat="52.175300" lon="5.818000"><ele>41</ele></trkpt>
+      <trkpt lat="52.178200" lon="5.820200"><ele>43</ele></trkpt>
+      <trkpt lat="52.181000" lon="5.822500"><ele>45</ele></trkpt>
+      <trkpt lat="52.183900" lon="5.825800"><ele>46</ele></trkpt>
+      <trkpt lat="52.186800" lon="5.829500"><ele>48</ele></trkpt>
+      <trkpt lat="52.189700" lon="5.833600"><ele>51</ele></trkpt>
+      <trkpt lat="52.192400" lon="5.838400"><ele>52</ele></trkpt>
+      <trkpt lat="52.194500" lon="5.844000"><ele>54</ele></trkpt>
+      <trkpt lat="52.195600" lon="5.850200"><ele>53</ele></trkpt>
+      <trkpt lat="52.195100" lon="5.856800"><ele>50</ele></trkpt>
+      <trkpt lat="52.193200" lon="5.863000"><ele>49</ele></trkpt>
+      <trkpt lat="52.190400" lon="5.868500"><ele>47</ele></trkpt>
+      <trkpt lat="52.187000" lon="5.873000"><ele>46</ele></trkpt>
+      <trkpt lat="52.183200" lon="5.874200"><ele>45</ele></trkpt>
+      <trkpt lat="52.179400" lon="5.872600"><ele>43</ele></trkpt>
+      <trkpt lat="52.175800" lon="5.869200"><ele>42</ele></trkpt>
+      <trkpt lat="52.172600" lon="5.864800"><ele>40</ele></trkpt>
+      <trkpt lat="52.169500" lon="5.859500"><ele>39</ele></trkpt>
+      <trkpt lat="52.167200" lon="5.853200"><ele>38</ele></trkpt>
+      <trkpt lat="52.165900" lon="5.846500"><ele>37</ele></trkpt>
+      <trkpt lat="52.165300" lon="5.839800"><ele>36</ele></trkpt>
+      <trkpt lat="52.165100" lon="5.834200"><ele>35</ele></trkpt>
+      <trkpt lat="52.165000" lon="5.829000"><ele>34</ele></trkpt>
+      <trkpt lat="52.163600" lon="5.824000"><ele>34</ele></trkpt>
+      <trkpt lat="52.164200" lon="5.819800"><ele>33</ele></trkpt>
+      <trkpt lat="52.165000" lon="5.816500"><ele>34</ele></trkpt>
+    </trkseg>
+  </trk>
+</gpx>

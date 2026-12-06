@@ -1,0 +1,388 @@
+/**
+ * Portable Crash-Safe File Store (zero dependencies).
+ * Everything lives inside ./data/ so copying the project folder to another PC
+ * brings the entire hike config, GPX route, posts, groups, and GPS history along!
+ *
+ * Files:
+ *  - data/hike.json      (route, posts, groups, settings, publicUrl)
+ *  - data/points.ndjson  (append-only GPS fix log, deduplicated & sorted in memory)
+ */
+
+const fs = require('node:fs');
+const path = require('node:path');
+const { DEFAULT_SETTINGS } = require('./analytics');
+
+const GROUP_COLORS = [
+  '#2563eb', '#16a34a', '#dc2626', '#9333ea', '#ea580c',
+  '#0891b2', '#ca8a04', '#db2777', '#4f46e5', '#059669',
+  '#b91c1c', '#7c3aed', '#d97706', '#0284c7', '#65a30d',
+  '#be185d', '#3b82f6', '#10b981', '#ef4444', '#a855f7',
+  '#f97316', '#06b6d4', '#eab308', '#ec4899', '#6366f1',
+  '#14b8a6', '#e11d48', '#8b5cf6', '#f59e0b', '#0ea5e9',
+];
+
+function createDefaultGroups(count = 30) {
+  const groups = [];
+  for (let i = 1; i <= count; i++) {
+    const num = String(i).padStart(2, '0');
+    groups.push({
+      id: `groep-${num}`,
+      name: `Groep ${num}`,
+      shortCode: `G${num}`,
+      color: GROUP_COLORS[(i - 1) % GROUP_COLORS.length],
+    });
+  }
+  return groups;
+}
+
+function normalizeId(rawId) {
+  return String(rawId || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, '-')
+    .replace(/[^a-z0-9_-]/g, '');
+}
+
+class HikeStore {
+  constructor(dataDir) {
+    this.dataDir = dataDir;
+    this.hikeFile = path.join(dataDir, 'hike.json');
+    this.pointsFile = path.join(dataDir, 'points.ndjson');
+
+    this.state = {
+      hikeName: 'Scouting Hike',
+      publicUrl: '',
+      settings: { ...DEFAULT_SETTINGS },
+      route: null,
+      groups: createDefaultGroups(30),
+    };
+
+    // Map<groupId, Array<Point>> sorted by ts ascending
+    this.pointsByGroup = new Map();
+    // Map<groupId, Set<ts>> for fast deduplication
+    this.seenTsByGroup = new Map();
+
+    this.ensureDir();
+    this.load();
+  }
+
+  ensureDir() {
+    if (!fs.existsSync(this.dataDir)) {
+      fs.mkdirSync(this.dataDir, { recursive: true });
+    }
+  }
+
+  load() {
+    if (fs.existsSync(this.hikeFile)) {
+      try {
+        const loaded = JSON.parse(fs.readFileSync(this.hikeFile, 'utf8'));
+        this.state = {
+          hikeName: loaded.hikeName || 'Scouting Hike',
+          publicUrl: loaded.publicUrl || '',
+          settings: { ...DEFAULT_SETTINGS, ...(loaded.settings || {}) },
+          route: loaded.route || null,
+          groups: Array.isArray(loaded.groups) && loaded.groups.length > 0
+            ? loaded.groups
+            : createDefaultGroups(30),
+        };
+      } catch (err) {
+        console.error('Waarschuwing: kon data/hike.json niet lezen:', err.message);
+      }
+    } else {
+      this.saveState();
+    }
+
+    this.pointsByGroup.clear();
+    this.seenTsByGroup.clear();
+
+    if (fs.existsSync(this.pointsFile)) {
+      const content = fs.readFileSync(this.pointsFile, 'utf8');
+      const lines = content.split(/\r?\n/);
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        try {
+          const pt = JSON.parse(line);
+          this._insertPointInMemory(pt, false);
+        } catch {
+          // Ignore corrupted partial line at EOF
+        }
+      }
+      // Sort every group chronologically
+      for (const [, arr] of this.pointsByGroup) {
+        arr.sort((a, b) => a.ts - b.ts);
+      }
+    }
+  }
+
+  saveState() {
+    this.ensureDir();
+    const tmpFile = `${this.hikeFile}.tmp`;
+    fs.writeFileSync(tmpFile, JSON.stringify(this.state, null, 2), 'utf8');
+    fs.renameSync(tmpFile, this.hikeFile);
+  }
+
+  /**
+   * Find a configured group by flexible matching:
+   * exact id ('groep-01'), normalized ('groep01' / '1' / '01' / 'g01'), or name.
+   * If unknown device sends data, auto-register it so no scout is ever missed!
+   */
+  resolveOrCreateGroup(rawDeviceId) {
+    const clean = normalizeId(rawDeviceId);
+    if (!clean) return null;
+
+    // 1. Exact ID match
+    let found = this.state.groups.find((g) => normalizeId(g.id) === clean);
+    if (found) return found;
+
+    // 2. Match numeric shortcuts: "1", "01", "g1", "g01", "groep1", "groep01"
+    const numMatch = clean.match(/^(?:groep|group|team|patrouille|g)?[-_]?0*(\d{1,3})$/);
+    if (numMatch) {
+      const numPadded = String(parseInt(numMatch[1], 10)).padStart(2, '0');
+      const targetId = `groep-${numPadded}`;
+      found = this.state.groups.find((g) => normalizeId(g.id) === targetId);
+      if (found) return found;
+    }
+
+    // 3. Match by normalized group name
+    found = this.state.groups.find((g) => normalizeId(g.name) === clean);
+    if (found) return found;
+
+    // 4. Auto-add unknown tracker ID so a typo on a scout's phone still shows up!
+    const idx = this.state.groups.length;
+    const shortCode = clean.slice(0, 4).toUpperCase();
+    const newGroup = {
+      id: clean,
+      name: `Onbekend (${rawDeviceId})`,
+      shortCode,
+      color: GROUP_COLORS[idx % GROUP_COLORS.length],
+      autoCreated: true,
+    };
+    this.state.groups.push(newGroup);
+    this.saveState();
+    return newGroup;
+  }
+
+  _insertPointInMemory(pt, keepSorted = true) {
+    if (!pt || !pt.id || !Number.isFinite(pt.lat) || !Number.isFinite(pt.lon)) return false;
+
+    let seen = this.seenTsByGroup.get(pt.id);
+    if (!seen) {
+      seen = new Set();
+      this.seenTsByGroup.set(pt.id, seen);
+    }
+    // Deduplicate identical (groupId, timestamp) fixes (common when offline buffers retry)
+    const dedupKey = `${Math.round(pt.ts / 1000)}:${pt.lat.toFixed(5)}:${pt.lon.toFixed(5)}`;
+    if (seen.has(dedupKey)) return false;
+    seen.add(dedupKey);
+
+    let arr = this.pointsByGroup.get(pt.id);
+    if (!arr) {
+      arr = [];
+      this.pointsByGroup.set(pt.id, arr);
+    }
+
+    if (!keepSorted || arr.length === 0 || pt.ts >= arr[arr.length - 1].ts) {
+      arr.push(pt);
+    } else {
+      // Offline buffered point arriving out-of-order: binary insert to keep chronological order
+      let lo = 0;
+      let hi = arr.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        if (arr[mid].ts <= pt.ts) lo = mid + 1;
+        else hi = mid;
+      }
+      arr.splice(lo, 0, pt);
+    }
+    return true;
+  }
+
+  /**
+   * Add one or more raw GPS fixes, resolve group ID, persist to points.ndjson.
+   * Returns array of accepted points.
+   */
+  addPoints(rawPoints) {
+    const accepted = [];
+    const lines = [];
+
+    for (const raw of rawPoints) {
+      const group = this.resolveOrCreateGroup(raw.deviceId || raw.id);
+      if (!group) continue;
+
+      const lat = Number(raw.lat);
+      const lon = Number(raw.lon);
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+      if (lat < -90 || lat > 90 || lon < -180 || lon > 180) continue;
+      if (lat === 0 && lon === 0) continue;
+
+      let ts = Number(raw.ts);
+      if (!Number.isFinite(ts) || ts <= 0) ts = Date.now();
+
+      const pt = {
+        id: group.id,
+        lat: Number(lat.toFixed(6)),
+        lon: Number(lon.toFixed(6)),
+        ts: Math.round(ts),
+        receivedAt: Date.now(),
+        speed: raw.speed != null && Number.isFinite(Number(raw.speed)) ? Number(Number(raw.speed).toFixed(2)) : null,
+        accuracy: raw.accuracy != null && Number.isFinite(Number(raw.accuracy)) ? Math.round(Number(raw.accuracy)) : null,
+        alt: raw.alt != null && Number.isFinite(Number(raw.alt)) ? Number(Number(raw.alt).toFixed(1)) : null,
+        batt: raw.batt != null && Number.isFinite(Number(raw.batt)) ? Math.round(Number(raw.batt)) : null,
+        source: raw.source || 'traccar',
+      };
+
+      if (this._insertPointInMemory(pt, true)) {
+        accepted.push(pt);
+        lines.push(JSON.stringify(pt));
+      }
+    }
+
+    if (lines.length > 0) {
+      this.ensureDir();
+      fs.appendFileSync(this.pointsFile, lines.join('\n') + '\n', 'utf8');
+    }
+
+    return accepted;
+  }
+
+  getGroupPoints(groupId) {
+    return this.pointsByGroup.get(groupId) || [];
+  }
+
+  setRoute(routeObj) {
+    this.state.route = routeObj;
+    if (routeObj?.name && this.state.hikeName === 'Scouting Hike') {
+      this.state.hikeName = routeObj.name;
+    }
+    this.saveState();
+  }
+
+  updateConfig({ hikeName, publicUrl, settings }) {
+    if (typeof hikeName === 'string' && hikeName.trim()) {
+      this.state.hikeName = hikeName.trim();
+    }
+    if (typeof publicUrl === 'string') {
+      this.state.publicUrl = publicUrl.trim().replace(/\/+$/, '');
+    }
+    if (settings && typeof settings === 'object') {
+      this.state.settings = {
+        ...this.state.settings,
+        offRouteMeters: clampNum(settings.offRouteMeters, 10, 2000, this.state.settings.offRouteMeters),
+        checkpointRadiusMeters: clampNum(settings.checkpointRadiusMeters, 10, 1000, this.state.settings.checkpointRadiusMeters),
+        staleMinutes: clampNum(settings.staleMinutes, 1, 180, this.state.settings.staleMinutes),
+        stationaryMinutes: clampNum(settings.stationaryMinutes, 1, 180, this.state.settings.stationaryMinutes),
+        stationaryRadiusMeters: clampNum(settings.stationaryRadiusMeters, 5, 200, this.state.settings.stationaryRadiusMeters),
+        maxAccuracyMeters: clampNum(settings.maxAccuracyMeters, 15, 500, this.state.settings.maxAccuracyMeters),
+      };
+    }
+    this.saveState();
+  }
+
+  setGroups(groupsInput) {
+    if (!Array.isArray(groupsInput) || groupsInput.length === 0) {
+      throw new Error('Minimaal 1 groep vereist.');
+    }
+    const seen = new Set();
+    const cleaned = [];
+    groupsInput.forEach((g, idx) => {
+      const id = normalizeId(g.id || `groep-${String(idx + 1).padStart(2, '0')}`);
+      if (!id || seen.has(id)) return;
+      seen.add(id);
+      const num = String(idx + 1).padStart(2, '0');
+      cleaned.push({
+        id,
+        name: String(g.name || `Groep ${num}`).trim(),
+        shortCode: String(g.shortCode || `G${num}`).trim().slice(0, 5),
+        color: g.color || GROUP_COLORS[idx % GROUP_COLORS.length],
+      });
+    });
+    this.state.groups = cleaned;
+    this.saveState();
+    return cleaned;
+  }
+
+  clearPoints(groupId = null) {
+    if (groupId) {
+      this.pointsByGroup.delete(groupId);
+      this.seenTsByGroup.delete(groupId);
+      this._rewritePointsFile();
+    } else {
+      this.pointsByGroup.clear();
+      this.seenTsByGroup.clear();
+      // Remove auto-created unknown groups on full clear
+      this.state.groups = this.state.groups.filter((g) => !g.autoCreated);
+      this.saveState();
+      if (fs.existsSync(this.pointsFile)) {
+        fs.unlinkSync(this.pointsFile);
+      }
+    }
+  }
+
+  _rewritePointsFile() {
+    this.ensureDir();
+    const lines = [];
+    for (const [, arr] of this.pointsByGroup) {
+      for (const pt of arr) {
+        lines.push(JSON.stringify(pt));
+      }
+    }
+    const tmp = `${this.pointsFile}.tmp`;
+    fs.writeFileSync(tmp, lines.length ? lines.join('\n') + '\n' : '', 'utf8');
+    fs.renameSync(tmp, this.pointsFile);
+  }
+
+  exportFullBackup() {
+    const allPoints = [];
+    for (const [, arr] of this.pointsByGroup) {
+      for (const pt of arr) {
+        allPoints.push(pt);
+      }
+    }
+    return {
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      state: this.state,
+      points: allPoints,
+    };
+  }
+
+  importFullBackup(backup) {
+    if (!backup || !backup.state) {
+      throw new Error('Ongeldig backup-bestand.');
+    }
+    this.state = {
+      hikeName: backup.state.hikeName || 'Scouting Hike',
+      publicUrl: backup.state.publicUrl || '',
+      settings: { ...DEFAULT_SETTINGS, ...(backup.state.settings || {}) },
+      route: backup.state.route || null,
+      groups: Array.isArray(backup.state.groups) && backup.state.groups.length > 0
+        ? backup.state.groups
+        : createDefaultGroups(30),
+    };
+    this.saveState();
+
+    this.pointsByGroup.clear();
+    this.seenTsByGroup.clear();
+    if (Array.isArray(backup.points)) {
+      for (const pt of backup.points) {
+        this._insertPointInMemory(pt, false);
+      }
+      for (const [, arr] of this.pointsByGroup) {
+        arr.sort((a, b) => a.ts - b.ts);
+      }
+    }
+    this._rewritePointsFile();
+  }
+}
+
+function clampNum(val, min, max, fallback) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
+
+module.exports = {
+  HikeStore,
+  createDefaultGroups,
+  GROUP_COLORS,
+};

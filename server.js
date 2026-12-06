@@ -1,0 +1,471 @@
+/**
+ * Scout Hike Tracker — Zero-Dependency Portable Server
+ * Runs on Node.js 18+ (Windows, macOS, Linux) with NO npm install required.
+ *
+ * Usage:
+ *   node server.js
+ *   PORT=3000 node server.js
+ */
+
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+
+const { HikeStore } = require('./src/store');
+const { parseGpx, buildGroupGpx } = require('./src/gpx');
+const { computeGroupStats, buildStatsCsv } = require('./src/analytics');
+const { parseIncomingTrackRequest } = require('./src/ingest');
+const { HikeSimulator } = require('./src/simulator');
+
+const PORT = Number(process.env.PORT) || 3000;
+const HOST = process.env.HOST || '0.0.0.0';
+const PUBLIC_DIR = path.join(__dirname, 'public');
+const DATA_DIR = path.join(__dirname, 'data');
+const SAMPLE_GPX_PATH = path.join(__dirname, 'samples', 'veluwe-scouting-hike-12km.gpx');
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.gpx': 'application/gpx+xml; charset=utf-8',
+};
+
+const store = new HikeStore(DATA_DIR);
+const sseClients = new Set();
+const recentPings = [];
+
+function recordRecentPings(points) {
+  for (const pt of points) {
+    recentPings.unshift({
+      id: pt.id,
+      lat: pt.lat,
+      lon: pt.lon,
+      ts: pt.ts,
+      receivedAt: pt.receivedAt,
+      batt: pt.batt,
+      accuracy: pt.accuracy,
+      source: pt.source,
+    });
+  }
+  if (recentPings.length > 60) {
+    recentPings.length = 60;
+  }
+}
+
+let broadcastTimer = null;
+function scheduleBroadcast(reason = 'update') {
+  if (broadcastTimer) return;
+  // Throttle bursts (e.g. 30 groups or offline buffer flush) to max ~2 broadcasts/sec
+  broadcastTimer = setTimeout(() => {
+    broadcastTimer = null;
+    const payload = JSON.stringify({ type: reason, ts: Date.now() });
+    for (const res of sseClients) {
+      try {
+        res.write(`event: update\ndata: ${payload}\n\n`);
+      } catch {
+        sseClients.delete(res);
+      }
+    }
+  }, 350);
+}
+
+const simulator = new HikeSimulator(store, (added) => {
+  recordRecentPings(added);
+  scheduleBroadcast('points');
+});
+
+function getLocalUrls() {
+  const urls = [`http://localhost:${PORT}`];
+  const nets = os.networkInterfaces();
+  for (const ifaceList of Object.values(nets)) {
+    if (!ifaceList) continue;
+    for (const iface of ifaceList) {
+      if (iface.family === 'IPv4' && !iface.internal) {
+        urls.push(`http://${iface.address}:${PORT}`);
+      }
+    }
+  }
+  return urls;
+}
+
+function buildFullStateSnapshot() {
+  const now = Date.now();
+  const route = store.state.route;
+  const settings = store.state.settings;
+
+  const groups = store.state.groups.map((g) => {
+    const pts = store.getGroupPoints(g.id);
+    return computeGroupStats(g, pts, route, settings, now);
+  });
+
+  // Sort summary counts
+  const summary = {
+    totalGroups: groups.length,
+    activeGroups: groups.filter((g) => g.pointCount > 0 && g.status !== 'finished').length,
+    onRouteCount: groups.filter((g) => g.status === 'on_route' || g.status === 'at_post').length,
+    offRouteCount: groups.filter((g) => g.status === 'off_route' || (g.status === 'stale' && g.isOffRoute)).length,
+    staleCount: groups.filter((g) => g.status === 'stale').length,
+    stationaryCount: groups.filter((g) => g.status === 'stationary').length,
+    finishedCount: groups.filter((g) => g.status === 'finished').length,
+    notStartedCount: groups.filter((g) => g.status === 'not_started').length,
+  };
+
+  return {
+    hikeName: store.state.hikeName,
+    publicUrl: store.state.publicUrl,
+    localUrls: getLocalUrls(),
+    port: PORT,
+    settings,
+    route,
+    groups,
+    summary,
+    recentPings: recentPings.slice(0, 25),
+    simulatorRunning: simulator.running,
+    serverTimeMs: now,
+  };
+}
+
+function readBody(req, maxBytes = 15 * 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let total = 0;
+    req.on('data', (chunk) => {
+      total += chunk.length;
+      if (total > maxBytes) {
+        reject(new Error('Bestand of verzoek is te groot.'));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', reject);
+  });
+}
+
+function sendJson(res, statusCode, data) {
+  const body = JSON.stringify(data);
+  res.writeHead(statusCode, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'Access-Control-Allow-Origin': '*',
+  });
+  res.end(body);
+}
+
+function sendText(res, statusCode, text, contentType = 'text/plain; charset=utf-8') {
+  res.writeHead(statusCode, {
+    'Content-Type': contentType,
+    'Cache-Control': 'no-store',
+    'Access-Control-Allow-Origin': '*',
+  });
+  res.end(text);
+}
+
+function serveStaticFile(res, filePath) {
+  if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+    sendText(res, 404, 'Niet gevonden');
+    return;
+  }
+  const ext = path.extname(filePath).toLowerCase();
+  const mime = MIME_TYPES[ext] || 'application/octet-stream';
+  res.writeHead(200, {
+    'Content-Type': mime,
+    'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=300',
+  });
+  fs.createReadStream(filePath).pipe(res);
+}
+
+async function handleTrackIngestion(req, res, urlObj) {
+  const queryParams = Object.fromEntries(urlObj.searchParams.entries());
+  const bodyText = req.method === 'POST' || req.method === 'PUT' ? await readBody(req, 5 * 1024 * 1024) : '';
+  const contentType = String(req.headers['content-type'] || '');
+
+  const parsedPoints = parseIncomingTrackRequest(queryParams, bodyText, contentType);
+  if (parsedPoints.length === 0) {
+    // Traccar Client expects 200 OK or 400 on malformed request
+    sendJson(res, 400, { ok: false, error: 'Geen geldige GPS-coördinaten gevonden (verwacht id, lat, lon).' });
+    return;
+  }
+
+  const accepted = store.addPoints(parsedPoints);
+  if (accepted.length > 0) {
+    recordRecentPings(accepted);
+    scheduleBroadcast('points');
+  }
+
+  // Standard 200 OK response so Traccar Client marks buffered points as delivered
+  sendJson(res, 200, {
+    ok: true,
+    received: parsedPoints.length,
+    accepted: accepted.length,
+  });
+}
+
+const server = http.createServer(async (req, res) => {
+  try {
+    // Handle CORS preflight cleanly
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204, {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type',
+      });
+      res.end();
+      return;
+    }
+
+    const urlObj = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+    const pathname = urlObj.pathname;
+
+    // 1. Tracker ingestion endpoints (Traccar Client / OsmAnd / OwnTracks / Browser check-in)
+    const isRootTrackingGet =
+      pathname === '/' &&
+      req.method === 'GET' &&
+      (urlObj.searchParams.has('lat') || urlObj.searchParams.has('location')) &&
+      (urlObj.searchParams.has('id') || urlObj.searchParams.has('deviceid') || urlObj.searchParams.has('device_id'));
+
+    const isRootTrackingPost = pathname === '/' && req.method === 'POST';
+
+    if (
+      pathname === '/osmand' ||
+      pathname === '/osmand/' ||
+      pathname === '/track' ||
+      pathname === '/api/track' ||
+      pathname === '/api/checkin' ||
+      isRootTrackingGet ||
+      isRootTrackingPost
+    ) {
+      await handleTrackIngestion(req, res, urlObj);
+      return;
+    }
+
+    // 2. Server-Sent Events (SSE) for real-time dashboard updates
+    if (pathname === '/api/events' && req.method === 'GET') {
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream',
+        'Cache-Control': 'no-cache',
+        Connection: 'keep-alive',
+        'Access-Control-Allow-Origin': '*',
+      });
+      res.write(`event: connected\ndata: ${JSON.stringify({ ts: Date.now() })}\n\n`);
+      sseClients.add(res);
+      req.on('close', () => sseClients.delete(res));
+      return;
+    }
+
+    // 3. Full dashboard state snapshot
+    if (pathname === '/api/state' && req.method === 'GET') {
+      sendJson(res, 200, buildFullStateSnapshot());
+      return;
+    }
+
+    // 4. Single group track & stats
+    const groupTrackMatch = pathname.match(/^\/api\/group\/([^/]+)\/track$/);
+    if (groupTrackMatch && req.method === 'GET') {
+      const groupId = decodeURIComponent(groupTrackMatch[1]);
+      const group = store.state.groups.find((g) => g.id === groupId);
+      if (!group) {
+        sendJson(res, 404, { error: 'Groep niet gevonden' });
+        return;
+      }
+      const points = store.getGroupPoints(groupId);
+      const stats = computeGroupStats(group, points, store.state.route, store.state.settings, Date.now());
+      sendJson(res, 200, { group: stats, points });
+      return;
+    }
+
+    // 5. Single group GPX export
+    const groupGpxMatch = pathname.match(/^\/api\/group\/([^/]+)\/gpx$/);
+    if (groupGpxMatch && req.method === 'GET') {
+      const groupId = decodeURIComponent(groupGpxMatch[1]);
+      const group = store.state.groups.find((g) => g.id === groupId);
+      if (!group) {
+        sendText(res, 404, 'Groep niet gevonden');
+        return;
+      }
+      const points = store.getGroupPoints(groupId);
+      const gpxXml = buildGroupGpx(group.name, points, store.state.route?.posts || []);
+      const safeFile = group.id.replace(/[^a-z0-9_-]/gi, '_');
+      res.writeHead(200, {
+        'Content-Type': 'application/gpx+xml; charset=utf-8',
+        'Content-Disposition': `attachment; filename="${safeFile}.gpx"`,
+      });
+      res.end(gpxXml);
+      return;
+    }
+
+    // 6. Excel-ready CSV export of all stats & checkpoint times
+    if (pathname === '/api/export/csv' && req.method === 'GET') {
+      const snap = buildFullStateSnapshot();
+      const csv = buildStatsCsv(snap.groups, snap.route?.posts || []);
+      const dateStr = new Date().toISOString().slice(0, 10);
+      res.writeHead(200, {
+        'Content-Type': 'text/csv; charset=utf-8',
+        'Content-Disposition': `attachment; filename="hike-statistieken-${dateStr}.csv"`,
+      });
+      res.end(csv);
+      return;
+    }
+
+    // 7. Full JSON backup & restore (for switching PCs easily)
+    if (pathname === '/api/backup' && req.method === 'GET') {
+      const backup = store.exportFullBackup();
+      const dateStr = new Date().toISOString().slice(0, 10);
+      res.writeHead(200, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Content-Disposition': `attachment; filename="hike-backup-${dateStr}.json"`,
+      });
+      res.end(JSON.stringify(backup, null, 2));
+      return;
+    }
+
+    if (pathname === '/api/restore' && req.method === 'POST') {
+      const body = await readBody(req, 30 * 1024 * 1024);
+      const parsed = JSON.parse(body);
+      simulator.stop();
+      store.importFullBackup(parsed);
+      scheduleBroadcast('restore');
+      sendJson(res, 200, { ok: true, state: buildFullStateSnapshot() });
+      return;
+    }
+
+    // 8. Upload GPX route + posts
+    if (pathname === '/api/gpx' && req.method === 'POST') {
+      const body = await readBody(req, 15 * 1024 * 1024);
+      let xml = body;
+      let filename = 'Hike Route';
+      if ((req.headers['content-type'] || '').includes('application/json')) {
+        const j = JSON.parse(body);
+        xml = j.xml || '';
+        filename = j.filename || filename;
+      }
+      const route = parseGpx(xml, filename.replace(/\.gpx$/i, ''));
+      store.setRoute(route);
+      scheduleBroadcast('route');
+      sendJson(res, 200, { ok: true, route });
+      return;
+    }
+
+    // 9. Load built-in 12km sample GPX
+    if (pathname === '/api/sample-gpx' && req.method === 'POST') {
+      if (!fs.existsSync(SAMPLE_GPX_PATH)) {
+        sendJson(res, 404, { error: 'Voorbeeld GPX-bestand niet gevonden.' });
+        return;
+      }
+      const xml = fs.readFileSync(SAMPLE_GPX_PATH, 'utf8');
+      const route = parseGpx(xml, 'Veluwe Scouting Hike (12 km)');
+      store.setRoute(route);
+      scheduleBroadcast('route');
+      sendJson(res, 200, { ok: true, route });
+      return;
+    }
+
+    // 10. Update hike config & thresholds
+    if (pathname === '/api/config' && req.method === 'POST') {
+      const body = JSON.parse(await readBody(req));
+      store.updateConfig(body);
+      scheduleBroadcast('config');
+      sendJson(res, 200, { ok: true, state: buildFullStateSnapshot() });
+      return;
+    }
+
+    // 11. Update groups list
+    if (pathname === '/api/groups' && req.method === 'POST') {
+      const body = JSON.parse(await readBody(req));
+      const groups = store.setGroups(body.groups || []);
+      scheduleBroadcast('groups');
+      sendJson(res, 200, { ok: true, groups });
+      return;
+    }
+
+    // 12. Clear tracking data (all or 1 group)
+    if (pathname === '/api/clear' && req.method === 'POST') {
+      const bodyText = await readBody(req);
+      const body = bodyText ? JSON.parse(bodyText) : {};
+      if (!body.groupId) {
+        simulator.stop();
+        recentPings.length = 0;
+      }
+      store.clearPoints(body.groupId || null);
+      scheduleBroadcast('clear');
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
+    // 13. Built-in Simulator start/stop
+    if (pathname === '/api/simulator/start' && req.method === 'POST') {
+      const bodyText = await readBody(req);
+      const body = bodyText ? JSON.parse(bodyText) : {};
+      const result = simulator.start({
+        groupCount: Number(body.groupCount) || 15,
+        speedMultiplier: Number(body.speedMultiplier) || 30,
+      });
+      scheduleBroadcast('simulator');
+      sendJson(res, 200, { ok: true, ...result });
+      return;
+    }
+
+    if (pathname === '/api/simulator/stop' && req.method === 'POST') {
+      const result = simulator.stop();
+      scheduleBroadcast('simulator');
+      sendJson(res, 200, { ok: true, ...result });
+      return;
+    }
+
+    // 14. Mobile group join / setup / manual check-in page (/join/groep-01)
+    if (pathname.startsWith('/join/')) {
+      serveStaticFile(res, path.join(PUBLIC_DIR, 'join.html'));
+      return;
+    }
+
+    // 15. Static files (dashboard)
+    if (pathname === '/' || pathname === '/index.html') {
+      serveStaticFile(res, path.join(PUBLIC_DIR, 'index.html'));
+      return;
+    }
+
+    const safeRel = path.normalize(pathname).replace(/^(\.\.[/\\])+/, '');
+    const fullPath = path.join(PUBLIC_DIR, safeRel);
+    if (!fullPath.startsWith(PUBLIC_DIR)) {
+      sendText(res, 403, 'Verboden');
+      return;
+    }
+    serveStaticFile(res, fullPath);
+  } catch (err) {
+    console.error('Serverfout:', err);
+    sendJson(res, 500, { ok: false, error: err.message || 'Interne serverfout' });
+  }
+});
+
+// Periodic heartbeat to keep SSE alive & refresh "minutes since last fix" on clients
+setInterval(() => {
+  for (const res of sseClients) {
+    try {
+      res.write(`: heartbeat ${Date.now()}\n\n`);
+    } catch {
+      sseClients.delete(res);
+    }
+  }
+}, 25000);
+
+server.listen(PORT, HOST, () => {
+  console.log('====================================================');
+  console.log('  Scout Hike Tracker gestart!');
+  console.log('====================================================');
+  console.log(`  Dashboard:     http://localhost:${PORT}`);
+  for (const url of getLocalUrls().slice(1)) {
+    console.log(`  Lokaal netwerk: ${url}`);
+  }
+  console.log(`  Traccar URL:   http://localhost:${PORT}/osmand`);
+  console.log(`  Datamap:       ${DATA_DIR}`);
+  console.log('----------------------------------------------------');
+  console.log('  Tip: Start een gratis Cloudflare Tunnel voor 4G-bereik:');
+  console.log(`       cloudflared tunnel --url http://localhost:${PORT}`);
+  console.log('====================================================');
+});

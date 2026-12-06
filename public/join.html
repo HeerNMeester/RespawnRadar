@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Scout Hike Tracker — Groep instellen</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #f1f5f9;
+      color: #0f172a;
+      padding: 16px;
+    }
+    .wrap {
+      max-width: 480px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .hero {
+      background: #0f172a;
+      color: #fff;
+      padding: 18px;
+      border-radius: 14px;
+      text-align: center;
+    }
+    .hero h1 { margin: 4px 0 0 0; font-size: 22px; }
+    .hero .sub { color: #94a3b8; font-size: 13px; }
+    .card {
+      background: #fff;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      padding: 16px;
+    }
+    .card h2 { margin: 0 0 10px 0; font-size: 16px; }
+    .copy-box {
+      background: #0f172a;
+      color: #86efac;
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-family: ui-monospace, Consolas, monospace;
+      font-size: 14px;
+      word-break: break-all;
+      margin: 6px 0 8px 0;
+    }
+    .btn {
+      width: 100%;
+      padding: 12px;
+      border-radius: 9px;
+      border: none;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+      text-align: center;
+      text-decoration: none;
+      display: inline-block;
+    }
+    .btn-green { background: #15803d; color: #fff; }
+    .btn-blue { background: #2563eb; color: #fff; }
+    .btn-dark { background: #1e293b; color: #fff; }
+    .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .status-box {
+      padding: 12px;
+      border-radius: 10px;
+      font-weight: 700;
+      text-align: center;
+      font-size: 14px;
+      background: #fef3c7;
+      color: #92400e;
+    }
+    .status-box.ok {
+      background: #dcfce7;
+      color: #166534;
+    }
+    ul { margin: 8px 0 0 18px; padding: 0; font-size: 14px; line-height: 1.5; }
+    .small { font-size: 12.5px; color: #64748b; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="hero">
+      <div class="sub" id="hike-title">Scouting Hike</div>
+      <h1 id="group-title">Groep laden...</h1>
+    </div>
+
+    <div class="status-box" id="live-status">
+      ⏳ Nog geen GPS-signaal ontvangen op de hoofdwacht
+    </div>
+
+    <div class="card">
+      <h2>Stap 1 — Installeer Traccar Client (gratis)</h2>
+      <p class="small" style="margin-top:0;">Deze app werkt op de achtergrond (met scherm uit) en slaat je route op als je even geen bereik hebt.</p>
+      <div class="btn-row">
+        <a class="btn btn-dark" href="https://play.google.com/store/apps/details?id=org.traccar.client" target="_blank">Android Play Store</a>
+        <a class="btn btn-dark" href="https://apps.apple.com/app/traccar-client/id843156974" target="_blank">iPhone App Store</a>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Stap 2 — Vul deze gegevens in bij Traccar Client</h2>
+
+      <div class="small"><strong>Apparaat-ID (Device Identifier):</strong></div>
+      <div class="copy-box" id="box-id">groep-01</div>
+      <button class="btn btn-green" id="btn-copy-id">📋 Kopieer Groeps-ID</button>
+
+      <div class="small" style="margin-top:14px;"><strong>Server-URL:</strong></div>
+      <div class="copy-box" id="box-url">https://...</div>
+      <button class="btn btn-green" id="btn-copy-url">📋 Kopieer Server-URL</button>
+
+      <ul style="margin-top:14px;">
+        <li><strong>Interval:</strong> 60 seconden (of 50 meter)</li>
+        <li><strong>Offline buffering:</strong> AAN zetten</li>
+        <li><strong>Locatienauwkeurigheid:</strong> Hoog / Medium</li>
+        <li>Zet de schakelaar <strong>Tracker status AAN</strong> (geef toestemming "Altijd toestaan" voor locatie)</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h2>Nood- / Handmatige Check-in (backup)</h2>
+      <p class="small" style="margin-top:0;">Lukt de app niet of wil je direct even jullie huidige locatie doorgeven aan de leiding? Gebruik deze knop:</p>
+      <button class="btn btn-blue" id="btn-manual-checkin">📍 Stuur nu mijn huidige GPS-locatie</button>
+      <div id="checkin-msg" class="small" style="margin-top:8px;text-align:center;"></div>
+    </div>
+  </div>
+
+  <script>
+    const pathParts = window.location.pathname.split('/').filter(Boolean);
+    const groupId = decodeURIComponent(pathParts[1] || 'groep-01');
+    const serverEndpoint = `${window.location.origin}/osmand`;
+
+    document.getElementById('box-id').textContent = groupId;
+    document.getElementById('box-url').textContent = serverEndpoint;
+    document.getElementById('group-title').textContent = groupId;
+
+    function copyText(text, btn, label) {
+      navigator.clipboard?.writeText(text).then(() => {
+        btn.textContent = '✅ Gekopieerd!';
+        setTimeout(() => (btn.textContent = label), 1800);
+      }).catch(() => {
+        prompt('Kopieer deze tekst handmatig:', text);
+      });
+    }
+
+    document.getElementById('btn-copy-id').addEventListener('click', (e) => {
+      copyText(groupId, e.currentTarget, '📋 Kopieer Groeps-ID');
+    });
+    document.getElementById('btn-copy-url').addEventListener('click', (e) => {
+      copyText(serverEndpoint, e.currentTarget, '📋 Kopieer Server-URL');
+    });
+
+    async function refreshStatus() {
+      try {
+        const res = await fetch('/api/state');
+        const data = await res.json();
+        document.getElementById('hike-title').textContent = data.hikeName || 'Scouting Hike';
+        const base = (data.publicUrl || window.location.origin).replace(/\/+$/, '');
+        document.getElementById('box-url').textContent = `${base}/osmand`;
+
+        const g = (data.groups || []).find((x) => x.id === groupId);
+        if (g) {
+          document.getElementById('group-title').textContent = `${g.name} (${g.id})`;
+          const box = document.getElementById('live-status');
+          if (g.pointCount > 0) {
+            const t = new Date(g.lastSeenMs).toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+            box.className = 'status-box ok';
+            box.textContent = `✅ Verbinding werkt! Laatste locatie ontvangen om ${t} (${g.pointCount} punten)`;
+          }
+        }
+      } catch {}
+    }
+
+    document.getElementById('btn-manual-checkin').addEventListener('click', () => {
+      const msg = document.getElementById('checkin-msg');
+      if (!navigator.geolocation) {
+        msg.textContent = 'GPS wordt niet ondersteund door deze browser.';
+        return;
+      }
+      msg.textContent = 'GPS-positie ophalen...';
+      navigator.geolocation.getCurrentPosition(
+        async (pos) => {
+          try {
+            const res = await fetch('/api/checkin', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                id: groupId,
+                lat: pos.coords.latitude,
+                lon: pos.coords.longitude,
+                accuracy: pos.coords.accuracy,
+                ts: Date.now(),
+                source: 'mobiele-checkin',
+              }),
+            });
+            if (!res.ok) throw new Error('Versturen mislukt');
+            msg.textContent = '✅ Locatie succesvol doorgestuurd naar de hoofdwacht!';
+            refreshStatus();
+          } catch (err) {
+            msg.textContent = `Fout bij versturen: ${err.message}`;
+          }
+        },
+        (err) => {
+          msg.textContent = `Kon GPS niet ophalen: ${err.message}`;
+        },
+        { enableHighAccuracy: true, timeout: 15000 }
+      );
+    });
+
+    refreshStatus();
+    setInterval(refreshStatus, 6000);
+  </script>
+</body>
+</html>

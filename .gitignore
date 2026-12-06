@@ -1,0 +1,15 @@
+# Lokale hike-data (routes, GPS-punten, backups) niet meepushen naar GitHub
+data/
+*.ndjson
+hike-backup-*.json
+
+# Losse portable binaries
+cloudflared
+cloudflared.exe
+node.exe
+
+# OS & editor bestanden
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log

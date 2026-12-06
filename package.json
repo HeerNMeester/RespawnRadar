@@ -1,0 +1,10 @@
+{
+  "name": "scout-hike-tracker",
+  "version": "1.0.0",
+  "description": "Gratis, draagbare live GPS-tracker & GPX-statistieken dashboard voor Scouting hikes (werkt met Traccar Client)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {}
+}
