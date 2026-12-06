@@ -19,7 +19,7 @@ const { parseIncomingTrackRequest } = require('./src/ingest');
 const { HikeSimulator } = require('./src/simulator');
 
 const PORT = Number(process.env.PORT) || 3000;
-const HOST = process.env.HOST || '0.0.0.0';
+const HOST = process.env.HOST || undefined;
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const DATA_DIR = path.join(__dirname, 'data');
 const SAMPLE_GPX_PATH = path.join(__dirname, 'samples', 'veluwe-scouting-hike-12km.gpx');
@@ -476,6 +476,15 @@ setInterval(() => {
   }
 }, 25000);
 
+server.on('error', (err) => {
+  if (err.code === 'EADDRINUSE') {
+    console.error(`\n[FOUT] Poort ${PORT} is al in gebruik!`);
+    console.error('Sluit eerst het oude Scout Hike Tracker venster voordat je opnieuw start.\n');
+    process.exit(1);
+  }
+  throw err;
+});
+
 server.listen(PORT, HOST, () => {
   console.log('====================================================');
   console.log('  Scout Hike Tracker gestart!');
@@ -488,6 +497,6 @@ server.listen(PORT, HOST, () => {
   console.log(`  Datamap:       ${DATA_DIR}`);
   console.log('----------------------------------------------------');
   console.log('  Tip: Start een gratis Cloudflare Tunnel voor 4G-bereik:');
-  console.log(`       cloudflared tunnel --url http://localhost:${PORT}`);
+  console.log(`       cloudflared tunnel --url http://127.0.0.1:${PORT}`);
   console.log('====================================================');
 });

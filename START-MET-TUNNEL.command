@@ -59,4 +59,4 @@ echo "   Kopieer straks de https://....trycloudflare.com URL hieronder"
 echo "   en plak die in het dashboard onder tab 'GPX, Groepen & Setup'."
 echo "   LAAT DIT VENSTER OPEN TIJDENS DE HELE HIKE!"
 echo ""
-"$CF_BIN" tunnel --url http://localhost:3000
+"$CF_BIN" tunnel --url http://127.0.0.1:3000
