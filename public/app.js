@@ -817,10 +817,10 @@ function renderSetupView() {
   const fietsQrBox = document.getElementById('fiets-qr-box');
   if (fietsQrBox && typeof window.qrcode === 'function') {
     try {
-      const qr = window.qrcode(0, 'M');
+      const qr = window.qrcode(0, 'L');
       qr.addData(fietsUrl);
       qr.make();
-      fietsQrBox.innerHTML = qr.createSvgTag({ cellSize: 2.5, margin: 2 });
+      fietsQrBox.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 16, scalable: true });
     } catch {}
   }
   document.getElementById('local-urls-info').innerHTML =
@@ -864,10 +864,10 @@ function renderQrCards() {
       let qrHtml = '';
       if (typeof window.qrcode === 'function') {
         try {
-          const qr = window.qrcode(0, 'M');
+          const qr = window.qrcode(0, 'L');
           qr.addData(joinUrl);
           qr.make();
-          qrHtml = qr.createSvgTag({ cellSize: 3, margin: 2 });
+          qrHtml = qr.createSvgTag({ cellSize: 4, margin: 16, scalable: true });
         } catch {
           qrHtml = `<span class="muted">QR fout</span>`;
         }

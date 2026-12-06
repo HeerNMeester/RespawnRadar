@@ -90,6 +90,12 @@
       ⏳ Nog geen GPS-signaal ontvangen op de hoofdwacht
     </div>
 
+    <div id="bike-view-card" class="card" style="display:none;background:#faf5ff;border-color:#c084fc;">
+      <h2>🚲 Mobiele Fietsploeg-kaart</h2>
+      <p class="small" style="margin-top:0;">Open de live kaart met alle 30 groepen, aandachtsbalk op afstand en 1-tik navigatie:</p>
+      <a class="btn btn-blue" href="/fiets" style="background:#7c3aed;">🚲 Open Fietsploeg-kaart (/fiets)</a>
+    </div>
+
     <div class="card">
       <h2>Stap 1 — Installeer Traccar Client (gratis)</h2>
       <p class="small" style="margin-top:0;">Deze app werkt op de achtergrond (met scherm uit) en slaat je route op als je even geen bereik hebt.</p>
@@ -163,6 +169,9 @@
         if (g) {
           const prefix = g.role === 'bike' ? '🚲 ' : '';
           document.getElementById('group-title').textContent = `${prefix}${g.name} (${g.id})`;
+          if (g.role === 'bike') {
+            document.getElementById('bike-view-card').style.display = 'block';
+          }
           const box = document.getElementById('live-status');
           if (g.pointCount > 0) {
             const t = new Date(g.lastSeenMs).toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
