@@ -70,6 +70,7 @@ class HikeStore {
       publicUrl: '',
       leaderPin: '',
       authSecret: crypto.randomBytes(24).toString('hex'),
+      trackingWindow: { start: '', end: '' },
       settings: { ...DEFAULT_SETTINGS },
       route: null,
       groups: createDefaultGroups(30),
@@ -100,6 +101,7 @@ class HikeStore {
           publicUrl: loaded.publicUrl || '',
           leaderPin: typeof loaded.leaderPin === 'string' ? loaded.leaderPin : '',
           authSecret: loaded.authSecret || crypto.randomBytes(24).toString('hex'),
+          trackingWindow: normalizeTrackingWindow(loaded.trackingWindow),
           settings: { ...DEFAULT_SETTINGS, ...(loaded.settings || {}) },
           route: loaded.route || null,
           groups:
@@ -239,9 +241,52 @@ class HikeStore {
     return true;
   }
 
-  addPoints(rawPoints) {
+  getTrackingWindowStatus(nowMs = Date.now()) {
+    const win = normalizeTrackingWindow(this.state.trackingWindow);
+    const startMs = parseWindowTimeMs(win.start);
+    const endMs = parseWindowTimeMs(win.end);
+
+    if (startMs == null && endMs == null) {
+      return {
+        start: '',
+        end: '',
+        startMs: null,
+        endMs: null,
+        status: 'always',
+        label: 'Altijd actief',
+      };
+    }
+
+    let status = 'active';
+    let label = 'Actief';
+    if (startMs != null && nowMs < startMs) {
+      status = 'before_start';
+      label = `Start om ${formatShortDateTimeNL(startMs)}`;
+    } else if (endMs != null && nowMs > endMs) {
+      status = 'ended';
+      label = `Gestopt sinds ${formatShortDateTimeNL(endMs)}`;
+    } else if (endMs != null) {
+      label = `Actief tot ${formatShortDateTimeNL(endMs)}`;
+    } else if (startMs != null) {
+      label = `Actief sinds ${formatShortDateTimeNL(startMs)}`;
+    }
+
+    return {
+      start: win.start,
+      end: win.end,
+      startMs,
+      endMs,
+      status,
+      label,
+    };
+  }
+
+  addPointsDetailed(rawPoints, { bypassWindow = false } = {}) {
     const accepted = [];
+    const skippedWindow = [];
     const lines = [];
+
+    const win = bypassWindow ? null : this.getTrackingWindowStatus();
 
     for (const raw of rawPoints) {
       const tracker = this.resolveOrCreateTracker(raw.deviceId || raw.id);
@@ -255,12 +300,26 @@ class HikeStore {
 
       let ts = Number(raw.ts);
       if (!Number.isFinite(ts) || ts <= 0) ts = Date.now();
+      ts = Math.round(ts);
+
+      // Filter on GPS fix timestamp (ts) so delayed offline-buffered points recorded
+      // during the hike are still accepted, while fixes before start or after end are never stored!
+      if (win) {
+        if (win.startMs != null && ts < win.startMs) {
+          skippedWindow.push({ id: tracker.id, ts, reason: 'before_start', source: raw.source || 'traccar' });
+          continue;
+        }
+        if (win.endMs != null && ts > win.endMs) {
+          skippedWindow.push({ id: tracker.id, ts, reason: 'after_end', source: raw.source || 'traccar' });
+          continue;
+        }
+      }
 
       const pt = {
         id: tracker.id,
         lat: Number(lat.toFixed(6)),
         lon: Number(lon.toFixed(6)),
-        ts: Math.round(ts),
+        ts,
         receivedAt: Date.now(),
         speed: raw.speed != null && Number.isFinite(Number(raw.speed)) ? Number(Number(raw.speed).toFixed(2)) : null,
         accuracy: raw.accuracy != null && Number.isFinite(Number(raw.accuracy)) ? Math.round(Number(raw.accuracy)) : null,
@@ -280,7 +339,11 @@ class HikeStore {
       fs.appendFileSync(this.pointsFile, lines.join('\n') + '\n', 'utf8');
     }
 
-    return accepted;
+    return { accepted, skippedWindow };
+  }
+
+  addPoints(rawPoints, opts = {}) {
+    return this.addPointsDetailed(rawPoints, opts).accepted;
   }
 
   getGroupPoints(trackerId) {
@@ -295,7 +358,7 @@ class HikeStore {
     this.saveState();
   }
 
-  updateConfig({ hikeName, publicUrl, leaderPin, settings }) {
+  updateConfig({ hikeName, publicUrl, leaderPin, trackingWindow, settings }) {
     if (typeof hikeName === 'string' && hikeName.trim()) {
       this.state.hikeName = hikeName.trim();
     }
@@ -304,6 +367,15 @@ class HikeStore {
     }
     if (typeof leaderPin === 'string') {
       this.state.leaderPin = leaderPin.trim();
+    }
+    if (trackingWindow && typeof trackingWindow === 'object') {
+      const normalized = normalizeTrackingWindow(trackingWindow);
+      const sMs = parseWindowTimeMs(normalized.start);
+      const eMs = parseWindowTimeMs(normalized.end);
+      if (sMs != null && eMs != null && eMs <= sMs) {
+        throw new Error('Eindtijd moet na de starttijd liggen.');
+      }
+      this.state.trackingWindow = normalized;
     }
     if (settings && typeof settings === 'object') {
       this.state.settings = {
@@ -417,6 +489,7 @@ class HikeStore {
       publicUrl: backup.state.publicUrl || '',
       leaderPin: typeof backup.state.leaderPin === 'string' ? backup.state.leaderPin : '',
       authSecret: backup.state.authSecret || this.state.authSecret || crypto.randomBytes(24).toString('hex'),
+      trackingWindow: normalizeTrackingWindow(backup.state.trackingWindow),
       settings: { ...DEFAULT_SETTINGS, ...(backup.state.settings || {}) },
       route: backup.state.route || null,
       groups:
@@ -441,6 +514,37 @@ class HikeStore {
     }
     this._rewritePointsFile();
   }
+}
+
+function normalizeTrackingWindow(win) {
+  if (!win || typeof win !== 'object') return { start: '', end: '' };
+  const start = typeof win.start === 'string' ? win.start.trim() : '';
+  const end = typeof win.end === 'string' ? win.end.trim() : '';
+  return {
+    start: parseWindowTimeMs(start) != null ? start : '',
+    end: parseWindowTimeMs(end) != null ? end : '',
+  };
+}
+
+function parseWindowTimeMs(str) {
+  if (!str || typeof str !== 'string') return null;
+  const trimmed = str.trim();
+  if (!trimmed) return null;
+  const ms = Date.parse(trimmed);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+function formatShortDateTimeNL(ms) {
+  const d = new Date(ms);
+  const now = new Date();
+  const sameDay =
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate();
+  const timeStr = d.toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' });
+  if (sameDay) return timeStr;
+  const dateStr = d.toLocaleDateString('nl-NL', { day: '2-digit', month: '2-digit' });
+  return `${dateStr} ${timeStr}`;
 }
 
 function clampNum(val, min, max, fallback) {

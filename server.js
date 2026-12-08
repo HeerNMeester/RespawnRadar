@@ -51,6 +51,7 @@ function recordRecentPings(points) {
       batt: pt.batt,
       accuracy: pt.accuracy,
       source: pt.source,
+      skipped: Boolean(pt.skipped),
     });
   }
   if (recentPings.length > 60) {
@@ -127,6 +128,7 @@ function buildFullStateSnapshot() {
     publicUrl: store.state.publicUrl,
     pinEnabled: Boolean(store.state.leaderPin),
     leaderPin: store.state.leaderPin || '',
+    trackingWindow: store.getTrackingWindowStatus(now),
     localUrls: getLocalUrls(),
     port: PORT,
     settings,
@@ -249,17 +251,34 @@ async function handleTrackIngestion(req, res, urlObj) {
     return;
   }
 
-  const accepted = store.addPoints(parsedPoints);
+  const { accepted, skippedWindow } = store.addPointsDetailed(parsedPoints);
   if (accepted.length > 0) {
     recordRecentPings(accepted);
     scheduleBroadcast('points');
   }
+  if (skippedWindow.length > 0) {
+    // Log privacy-safe notice in-memory only (coordinates are NOT stored!)
+    const notices = skippedWindow.map((s) => ({
+      id: s.id,
+      lat: null,
+      lon: null,
+      ts: s.ts,
+      receivedAt: Date.now(),
+      batt: null,
+      accuracy: null,
+      source: s.reason === 'before_start' ? 'voor-starttijd' : 'na-eindtijd',
+      skipped: true,
+    }));
+    recordRecentPings(notices);
+    scheduleBroadcast('pings');
+  }
 
-  // Standard 200 OK response so Traccar Client marks buffered points as delivered
+  // Always return 200 OK so Traccar Client does not endlessly retry rejected out-of-window fixes
   sendJson(res, 200, {
     ok: true,
     received: parsedPoints.length,
     accepted: accepted.length,
+    skippedWindow: skippedWindow.length,
   });
 }
 
@@ -344,6 +363,7 @@ const server = http.createServer(async (req, res) => {
       sendJson(res, 200, {
         hikeName: store.state.hikeName,
         publicUrl: store.state.publicUrl,
+        trackingWindow: store.getTrackingWindowStatus(),
         tracker: target
           ? {
               id: target.id,

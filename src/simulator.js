@@ -96,7 +96,7 @@ class HikeSimulator {
         source: 'simulator',
       });
     }
-    const added = this.store.addPoints(initialPoints);
+    const added = this.store.addPoints(initialPoints, { bypassWindow: true });
     if (added.length && this.onPointsAdded) this.onPointsAdded(added);
 
     this.running = true;
@@ -211,7 +211,7 @@ class HikeSimulator {
     }
 
     if (batch.length > 0) {
-      const added = this.store.addPoints(batch);
+      const added = this.store.addPoints(batch, { bypassWindow: true });
       if (added.length > 0 && this.onPointsAdded) {
         this.onPointsAdded(added);
       }

@@ -58,7 +58,8 @@ Omdat dit project **nul externe afhankelijkheden** heeft en alle data opslaat in
    `https://random-woorden-hier.trycloudflare.com`
    **Sluit dit venster tijdens de hike niet!** (Als je het sluit en opnieuw opent krijg je een nieuwe URL.)
 4. Plak die URL in het dashboard onder **⚙️ GPX, Groepen & Setup → Publieke Tunnel-URL**. *(Optioneel voor wedstrijden/RSW: vul daaronder ook een **🔒 Leiding-PIN** in, bijv. `2727`, zodat scouts via de Cloudflare-link niet het dashboard of `/fiets` kunnen bekijken — Traccar Client blijft gewoon zonder PIN werken.)* Klik op **Opslaan**.
-5. Ga onderaan naar **Start-kaarten & QR-codes** (je kunt ze op het scherm laten scannen of vooraf uitprinten als je de tunnel al open hebt).
+5. *(Optioneel voor privacy/AVG)* Stel onder **3. Controle-drempelwaarden & Tijdvenster** een **start- en eindtijd** in voor het verzamelen van locatiegegevens (bijv. 09:00–15:30). GPS-punten buiten dit tijdvenster worden niet opgeslagen, terwijl vertraagde offline-buffer punten uit het bos die wél binnen de hike-tijd zijn gemeten nog netjes worden verwerkt.
+6. Ga onderaan naar **Start-kaarten & QR-codes** (je kunt ze op het scherm laten scannen of vooraf uitprinten als je de tunnel al open hebt).
 
 ### Bij de start van elke groep (30 sec per groep)
 1. Laat één scout per groep de QR-code van hun groep scannen.

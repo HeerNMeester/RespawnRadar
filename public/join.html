@@ -173,10 +173,17 @@
             document.getElementById('bike-view-card').style.display = 'block';
           }
           const box = document.getElementById('live-status');
+          const win = data.trackingWindow;
           if (g.pointCount > 0) {
             const t = new Date(g.lastSeenMs).toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
             box.className = 'status-box ok';
             box.textContent = `✅ Verbinding werkt! Laatste locatie ontvangen om ${t} (${g.pointCount} punten)`;
+          } else if (win && win.status === 'before_start') {
+            box.className = 'status-box';
+            box.textContent = `⏸️ Locatie verzamelen ${win.label.toLowerCase()} (je kunt de app nu alvast aanzetten)`;
+          } else if (win && win.status === 'ended') {
+            box.className = 'status-box';
+            box.textContent = `🛑 Locatie verzamelen is gestopt (${win.label.toLowerCase()}) — je mag Traccar uitzetten`;
           }
         }
       } catch {}

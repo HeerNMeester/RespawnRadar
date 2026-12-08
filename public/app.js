@@ -675,6 +675,24 @@ function renderHeader() {
 
   document.getElementById('kpi-finished').textContent = `${s.finishedCount} finish`;
 
+  const winEl = document.getElementById('kpi-window');
+  const win = appState.trackingWindow;
+  if (winEl && win && win.status !== 'always') {
+    winEl.style.display = 'inline-block';
+    if (win.status === 'before_start') {
+      winEl.textContent = `⏸️ ${win.label}`;
+      winEl.className = 'kpi-pill amber';
+    } else if (win.status === 'ended') {
+      winEl.textContent = `🛑 ${win.label}`;
+      winEl.className = 'kpi-pill red';
+    } else {
+      winEl.textContent = `🕒 ${win.label}`;
+      winEl.className = 'kpi-pill green';
+    }
+  } else if (winEl) {
+    winEl.style.display = 'none';
+  }
+
   const simBtn = document.getElementById('btn-sim-toggle');
   if (appState.simulatorRunning) {
     simBtn.textContent = '⏹️ Stop simulatie';
@@ -864,6 +882,8 @@ function renderSetupView() {
     document.getElementById('set-checkpoint').value = appState.settings.checkpointRadiusMeters;
     document.getElementById('set-stale').value = appState.settings.staleMinutes;
     document.getElementById('set-stationary').value = appState.settings.stationaryMinutes;
+    document.getElementById('set-track-start').value = appState.trackingWindow?.start || '';
+    document.getElementById('set-track-end').value = appState.trackingWindow?.end || '';
     document.getElementById('groups-textarea').value = (appState.groups || [])
       .map((g) => `${g.id};${g.name}`)
       .join('\n');
@@ -874,6 +894,28 @@ function renderSetupView() {
 
   document.getElementById('local-urls-info').innerHTML =
     `Lokaal bereikbaar op: ${(appState.localUrls || []).map((u) => `<code>${escapeHtml(u)}</code>`).join(' • ')}`;
+
+  const winBox = document.getElementById('window-status-box');
+  const win = appState.trackingWindow;
+  if (winBox && win) {
+    if (win.status === 'always') {
+      winBox.style.background = '#f1f5f9';
+      winBox.style.color = '#334155';
+      winBox.textContent = '🔓 Status: Altijd actief (geen start-/eindtijd ingesteld)';
+    } else if (win.status === 'active') {
+      winBox.style.background = '#dcfce7';
+      winBox.style.color = '#166534';
+      winBox.textContent = `🟢 Status: Verzamelen actief (${win.label})`;
+    } else if (win.status === 'before_start') {
+      winBox.style.background = '#fef3c7';
+      winBox.style.color = '#92400e';
+      winBox.textContent = `⏸️ Status: Nog gepauzeerd (${win.label}) — binnenkomende punten worden niet opgeslagen`;
+    } else {
+      winBox.style.background = '#fee2e2';
+      winBox.style.color = '#991b1b';
+      winBox.textContent = `🛑 Status: Verzamelen gestopt (${win.label}) — nieuwe punten worden genegeerd`;
+    }
+  }
 
   // Recent pings table
   const pingsTbody = document.getElementById('recent-pings-tbody');
@@ -887,7 +929,7 @@ function renderSetupView() {
         (p) => `<tr>
           <td>${fmtTimeSec(p.receivedAt)}</td>
           <td><strong>${escapeHtml(p.id)}</strong></td>
-          <td>${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}</td>
+          <td>${p.skipped || p.lat == null ? '<span class="muted">⏸️ Buiten tijdvenster (niet opgeslagen)</span>' : `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}`}</td>
           <td>${p.batt != null ? `${p.batt}%` : '—'}</td>
           <td><code>${escapeHtml(p.source)}</code></td>
         </tr>`
@@ -1249,6 +1291,50 @@ function wireEvents() {
     } catch (err) {
       showToast(err.message, 'error');
     }
+  });
+
+  // Save tracking time window
+  function toLocalInputStr(date) {
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  }
+
+  async function saveTrackingWindow(start, end) {
+    try {
+      await apiJson('/api/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ trackingWindow: { start, end } }),
+      });
+      document.getElementById('set-track-start').value = start;
+      document.getElementById('set-track-end').value = end;
+      showToast(
+        start || end
+          ? 'Tijdvenster voor locatieverzameling opgeslagen!'
+          : 'Tijdvenster gewist — verzamelen staat weer altijd actief.',
+        'success'
+      );
+      await fetchState();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  document.getElementById('btn-save-window').addEventListener('click', () => {
+    saveTrackingWindow(
+      document.getElementById('set-track-start').value,
+      document.getElementById('set-track-end').value
+    );
+  });
+
+  document.getElementById('btn-window-now-5h').addEventListener('click', () => {
+    const now = new Date();
+    const end = new Date(now.getTime() + 5 * 60 * 60 * 1000);
+    saveTrackingWindow(toLocalInputStr(now), toLocalInputStr(end));
+  });
+
+  document.getElementById('btn-window-clear').addEventListener('click', () => {
+    saveTrackingWindow('', '');
   });
 
   // Save thresholds

@@ -25,6 +25,7 @@
 
     <div class="topbar-right">
       <div class="kpi-strip">
+        <span class="kpi-pill" id="kpi-window" style="display:none;" title="Ingesteld tijdvenster voor het verzamelen van locaties"></span>
         <span class="kpi-pill green" id="kpi-onroute">0 op route</span>
         <span class="kpi-pill" id="kpi-offroute">0 van route</span>
         <span class="kpi-pill" id="kpi-stale">0 geen bereik</span>
@@ -212,9 +213,9 @@
               <div style="margin-top:10px;" class="muted" id="local-urls-info"></div>
             </div>
 
-            <!-- 3. Drempelwaarden -->
+            <!-- 3. Drempelwaarden & Tijdvenster -->
             <div class="card">
-              <h2>3. Controle-drempelwaarden</h2>
+              <h2>3. Controle-drempelwaarden &amp; Tijdvenster</h2>
               <div class="form-grid-2">
                 <div class="form-row">
                   <label for="set-offroute">Van route waarschuwing (meter)</label>
@@ -234,6 +235,31 @@
                 </div>
               </div>
               <button class="btn btn-primary btn-sm" id="btn-save-thresholds">💾 Drempelwaarden opslaan</button>
+
+              <hr style="border:none;border-top:1px solid var(--border);margin:14px 0;" />
+
+              <h3 style="margin:0 0 6px 0;">🕒 Start- en eindtijd locatieverzameling (privacy / AVG)</h3>
+              <p class="muted" style="margin:0 0 10px 0;">
+                Alleen GPS-punten gemeten binnen dit tijdvenster worden opgeslagen (vertraagde offline-buffer punten van tijdens de hike tellen gewoon mee). Laat leeg voor altijd actief.
+              </p>
+              <div id="window-status-box" style="margin-bottom:10px;padding:7px 10px;border-radius:7px;font-size:12.5px;font-weight:700;background:#f1f5f9;color:#334155;">
+                Status: Altijd actief
+              </div>
+              <div class="form-grid-2">
+                <div class="form-row">
+                  <label for="set-track-start">Starttijd verzamelen (optioneel)</label>
+                  <input type="datetime-local" id="set-track-start" />
+                </div>
+                <div class="form-row">
+                  <label for="set-track-end">Eindtijd verzamelen (optioneel)</label>
+                  <input type="datetime-local" id="set-track-end" />
+                </div>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button class="btn btn-primary btn-sm" id="btn-save-window">💾 Tijdvenster opslaan</button>
+                <button class="btn btn-sm" id="btn-window-now-5h">⏱️ Nu t/m +5 uur</button>
+                <button class="btn btn-sm" id="btn-window-clear">🔓 Altijd actief</button>
+              </div>
             </div>
 
             <!-- 4. Groepenbeheer -->
