@@ -47,6 +47,7 @@ function computeGroupStats(group, rawPoints, route, settingsInput, nowMs = Date.
     return {
       id: group.id,
       name: group.name,
+      scoutingGroup: group.scoutingGroup || '',
       shortCode: group.shortCode,
       color: group.color,
       status: 'not_started',
@@ -325,6 +326,7 @@ function computeGroupStats(group, rawPoints, route, settingsInput, nowMs = Date.
   return {
     id: group.id,
     name: group.name,
+    scoutingGroup: group.scoutingGroup || '',
     shortCode: group.shortCode,
     color: group.color,
     status,
@@ -402,7 +404,8 @@ function csvCell(val) {
 function buildStatsCsv(groupStatsList, posts = []) {
   const headers = [
     'Groep ID',
-    'Groep Naam',
+    'Naam',
+    'Scoutinggroep',
     'Status',
     'Starttijd',
     'Laatste update',
@@ -433,6 +436,7 @@ function buildStatsCsv(groupStatsList, posts = []) {
     const base = [
       g.id,
       g.name,
+      g.scoutingGroup || '',
       g.statusLabel,
       formatTimeNL(g.startedAt),
       formatTimeNL(g.lastSeenMs),

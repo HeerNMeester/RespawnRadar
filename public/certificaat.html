@@ -869,7 +869,7 @@
                 <div class="group-banner">
                   <div class="group-banner-label">Behaald door</div>
                   <div class="group-banner-name">${esc(g.name)}</div>
-                  <div class="group-banner-sub">${g.pointCount > 0 ? 'Heeft de hike volbracht!' : 'Deelnemende groep'}</div>
+                  <div class="group-banner-sub">${esc(g.scoutingGroup || (g.pointCount > 0 ? 'Heeft de hike volbracht!' : 'Deelnemende groep'))}</div>
                 </div>
               </header>
 
@@ -1061,7 +1061,8 @@
 
       ctx.fillStyle = '#fde68a';
       ctx.font = '600 24px "Segoe UI", Arial, sans-serif';
-      ctx.fillText(g.pointCount > 0 ? 'Heeft de hike volbracht!' : 'Deelnemende groep', banX + banW - 36, banY + 110);
+      const bannerSub = g.scoutingGroup || (g.pointCount > 0 ? 'Heeft de hike volbracht!' : 'Deelnemende groep');
+      ctx.fillText(fitText(ctx, bannerSub, banW - 72), banX + banW - 36, banY + 110);
 
       // Header text (left)
       const maxTitleW = banX - titleX - 30;

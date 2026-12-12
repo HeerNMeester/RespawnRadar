@@ -449,6 +449,7 @@ class HikeStore {
       cleaned.push({
         id,
         name: String(g.name || `Groep ${num}`).trim(),
+        scoutingGroup: String(g.scoutingGroup || '').trim(),
         shortCode: String(g.shortCode || `G${num}`).trim().slice(0, 5),
         color: g.color || GROUP_COLORS[idx % GROUP_COLORS.length],
       });

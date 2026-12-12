@@ -537,7 +537,9 @@ function renderDrawer(g, points) {
   const codeEl = document.getElementById('drawer-code');
   codeEl.textContent = g.shortCode;
   codeEl.style.background = g.color;
-  document.getElementById('drawer-name').textContent = g.name;
+  document.getElementById('drawer-name').textContent = g.scoutingGroup
+    ? `${g.name} — ${g.scoutingGroup}`
+    : g.name;
   const stEl = document.getElementById('drawer-status');
   stEl.textContent = g.statusLabel;
   stEl.className = `status-pill ${g.status}`;
@@ -759,7 +761,7 @@ function renderStatsView() {
       <tr style="cursor:pointer;" data-jump-group="${escapeHtml(g.id)}">
         <td>
           <span class="code-badge" style="background:${escapeHtml(g.color)};margin-right:6px;">${escapeHtml(g.shortCode)}</span>
-          <strong>${escapeHtml(g.name)}</strong>
+          <strong>${escapeHtml(g.name)}</strong>${g.scoutingGroup ? ` <span class="muted">(${escapeHtml(g.scoutingGroup)})</span>` : ''}
         </td>
         <td><span class="status-pill ${g.status}">${escapeHtml(g.statusLabel)}</span></td>
         <td><strong>${g.routeProgressPct}%</strong></td>
@@ -893,7 +895,7 @@ function renderSetupView() {
     document.getElementById('cert-footer').value = appState.certificate?.footer || 'Uitgereikt door de Hike-leiding';
     document.getElementById('cert-output-dir').value = appState.certificate?.outputDir || 'certificaten';
     document.getElementById('groups-textarea').value = (appState.groups || [])
-      .map((g) => `${g.id};${g.name}`)
+      .map((g) => `${g.id};${g.name}${g.scoutingGroup ? `;${g.scoutingGroup}` : ''}`)
       .join('\n');
     document.getElementById('bikes-textarea').value = (appState.bikes || [])
       .map((b) => `${b.id};${b.name}`)
@@ -1455,11 +1457,12 @@ function wireEvents() {
     const groups = lines.map((line, idx) => {
       const num = String(idx + 1).padStart(2, '0');
       if (line.includes(';')) {
-        const [idPart, ...rest] = line.split(';');
-        const name = rest.join(';').trim() || idPart.trim();
-        return { id: idPart.trim(), name, shortCode: `G${num}` };
+        const [idPart, namePart, ...groupRest] = line.split(';');
+        const name = (namePart || '').trim() || idPart.trim();
+        const scoutingGroup = groupRest.join(';').trim();
+        return { id: idPart.trim(), name, scoutingGroup, shortCode: `G${num}` };
       }
-      return { id: `groep-${num}`, name: line, shortCode: `G${num}` };
+      return { id: `groep-${num}`, name: line, scoutingGroup: '', shortCode: `G${num}` };
     });
 
     try {
