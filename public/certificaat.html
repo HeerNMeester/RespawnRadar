@@ -804,10 +804,17 @@
       }
     }
 
+    function getGroupNum(g) {
+      const m = String(g?.id || '').match(/(\d+)/);
+      if (m) return String(parseInt(m[1], 10)).padStart(2, '0');
+      return String(g?.shortCode || g?.id || '').trim();
+    }
+
     // ---------- Build Certificate DOM ----------
 
     function buildCertificateHtml(item, idx, data) {
       const g = item.stats;
+      const gNum = getGroupNum(g);
       const cert = data.certificate || {};
       const dateText =
         cert.dateLabel ||
@@ -867,7 +874,7 @@
                   </div>
                 </div>
                 <div class="group-banner">
-                  <div class="group-banner-label">Behaald door</div>
+                  <div class="group-banner-label">${gNum ? `Groep nr. ${esc(gNum)} • ` : ''}Behaald door</div>
                   <div class="group-banner-name">${esc(g.name)}</div>
                   <div class="group-banner-sub">${esc(g.scoutingGroup || (g.pointCount > 0 ? 'Heeft de hike volbracht!' : 'Deelnemende groep'))}</div>
                 </div>
@@ -908,7 +915,7 @@
                     <div class="kpi-card blue">
                       <div class="kpi-label">🕐 Start → Eind</div>
                       <div class="kpi-value" style="font-size:11.5pt;">${startEndStr}</div>
-                      <div class="kpi-sub">Groep-ID: ${esc(g.id)}</div>
+                      <div class="kpi-sub">${gNum ? `Groepsnr: ${esc(gNum)} • ` : ''}${esc(g.id)}</div>
                     </div>
                   </div>
 
@@ -982,6 +989,7 @@
       const ctx = c.getContext('2d');
 
       const g = item.stats;
+      const gNum = getGroupNum(g);
       const cert = data.certificate || {};
       const dateText =
         cert.dateLabel ||
@@ -1053,7 +1061,7 @@
       ctx.textBaseline = 'top';
       ctx.fillStyle = '#bbf7d0';
       ctx.font = 'bold 22px "Segoe UI", Arial, sans-serif';
-      ctx.fillText('BEHAALD DOOR', banX + banW - 36, banY + 20);
+      ctx.fillText(gNum ? `GROEP NR. ${gNum}  •  BEHAALD DOOR` : 'BEHAALD DOOR', banX + banW - 36, banY + 20);
 
       ctx.fillStyle = '#ffffff';
       ctx.font = '900 48px "Segoe UI", Arial, sans-serif';
@@ -1122,7 +1130,7 @@
         { label: 'GEM. SNELHEID', val: `${String(g.avgSpeedKmh).replace('.', ',')} km/u`, sub: `Bewegend: ${String(g.movingSpeedKmh).replace('.', ',')} km/u`, accent: '#2563eb' },
         { label: 'OP DE ROUTE', val: `${String(onRoutePct).replace('.', ',')}%`, sub: `Max. afwijking: ${g.maxDistToRouteM} m`, accent: '#15803d' },
         { label: 'POSTEN BEZOCHT', val: `${g.checkpointsVisitedCount} / ${g.totalCheckpointsCount}`, sub: `Status: ${g.statusLabel}`, accent: '#ca8a04' },
-        { label: 'START → EIND', val: startEndStr, sub: `Groep-ID: ${g.id}`, accent: '#2563eb' },
+        { label: 'START → EIND', val: startEndStr, sub: gNum ? `Groepsnr: ${gNum} • ${g.id}` : `Groep-ID: ${g.id}`, accent: '#2563eb' },
       ];
 
       const cardGap = 22;
@@ -1335,9 +1343,10 @@
       }
 
       if (isSingleMode) {
-        const gName = items[0].stats.name;
-        document.title = `Certificaat - ${gName} - ${certData.hikeName || 'Hike'}`;
-        document.getElementById('toolbar-title').textContent = `🏅 Certificaat: ${gName}`;
+        const g = items[0].stats;
+        const gNum = getGroupNum(g);
+        document.title = `${gNum ? `${gNum} - ` : ''}Certificaat - ${g.name} - ${certData.hikeName || 'Hike'}`;
+        document.getElementById('toolbar-title').textContent = `🏅 Certificaat: ${gNum ? `#${gNum} ` : ''}${g.name}`;
         document.getElementById('btn-save-disk-pdfs').textContent = '💾 Sla PDF op in map';
       } else {
         document.title = `Alle Certificaten - ${certData.hikeName || 'Hike'}`;

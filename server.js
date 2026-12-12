@@ -534,9 +534,14 @@ const server = http.createServer(async (req, res) => {
       }
 
       const jpegBuf = Buffer.from(m[1], 'base64');
-      const groupLabel = String(body.groupName || body.groupId || 'Groep');
+      const groupIdRaw = String(body.groupId || '');
+      const numMatch = groupIdRaw.match(/(\d+)/);
+      const groupNumPrefix = numMatch
+        ? String(parseInt(numMatch[1], 10)).padStart(2, '0')
+        : sanitizeFilename(groupIdRaw || '00');
+      const groupLabel = String(body.groupName || groupIdRaw || 'Groep');
       const hikeLabel = String(store.state.hikeName || 'Hike');
-      const title = `Certificaat - ${groupLabel} - ${hikeLabel}`;
+      const title = `${groupNumPrefix} - Certificaat - ${groupLabel} - ${hikeLabel}`;
       const pdfBuf = buildA4LandscapePdfFromJpeg(jpegBuf, { title });
 
       const rawDir =
