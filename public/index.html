@@ -112,6 +112,7 @@
               <button class="btn" id="btn-stats-sub-posts">🚩 Posten-matrix</button>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <a class="btn btn-primary" href="/certificaten" target="_blank">🏅 Alle Certificaten (PDF)</a>
               <a class="btn btn-primary" href="/api/export/csv" download>📥 Export Excel (CSV)</a>
               <a class="btn" href="/api/backup" download>💾 Download Backup (.json)</a>
             </div>
@@ -140,7 +141,7 @@
                     <th data-sort="checkpointsVisitedCount">Posten</th>
                     <th data-sort="battery">Accu</th>
                     <th data-sort="minutesSinceLastFix">Laatste ping</th>
-                    <th>GPX</th>
+                    <th>Export</th>
                   </tr>
                 </thead>
                 <tbody id="stats-tbody"></tbody>
@@ -302,6 +303,47 @@
                     <div style="margin-top:8px;"><a class="btn btn-sm btn-primary" href="/fiets" target="_blank">🚲 Open Fiets-view</a></div>
                   </div>
                 </div>
+              </div>
+            </div>
+
+            <!-- 4c. PDF Certificaten & Kamp-logo -->
+            <div class="card">
+              <h2>🏅 Hike Certificaten (PDF) &amp; Kamp-logo</h2>
+              <p class="muted" style="margin-top:0;">
+                Genereer na afloop van de hike een mooi A4-certificaat per groep (of alle groepen als één PDF-bundel) met hun gelopen route op de kaart, statistieken, postentijden en jullie kamplogo.
+              </p>
+
+              <div style="display:flex;align-items:center;gap:14px;margin-bottom:12px;flex-wrap:wrap;">
+                <div id="cert-logo-preview" style="width:92px;height:72px;border:1px dashed #cbd5e1;border-radius:8px;background:#f8fafc;display:flex;align-items:center;justify-content:center;overflow:hidden;flex-shrink:0;">
+                  <span class="muted" style="font-size:11px;text-align:center;padding:4px;">Geen logo</span>
+                </div>
+                <div style="display:flex;flex-direction:column;gap:6px;">
+                  <label class="btn btn-sm" style="cursor:pointer;">
+                    🖼️ Upload kamplogo (PNG / JPG / SVG)
+                    <input type="file" id="cert-logo-input" accept="image/png,image/jpeg,image/webp,image/svg+xml,image/gif" style="display:none;" />
+                  </label>
+                  <button class="btn btn-sm" id="btn-remove-logo" style="display:none;">🗑️ Verwijder logo</button>
+                </div>
+              </div>
+
+              <div class="form-row">
+                <label for="cert-subtitle">Subtitel op certificaat (optioneel)</label>
+                <input type="text" id="cert-subtitle" placeholder="Bijv. Regionale Scouting Wedstrijden • Noord-Veluwe" />
+              </div>
+              <div class="form-grid-2">
+                <div class="form-row">
+                  <label for="cert-date">Datumtekst (leeg = automatisch)</label>
+                  <input type="text" id="cert-date" placeholder="Bijv. 15 mei 2027" />
+                </div>
+                <div class="form-row">
+                  <label for="cert-footer">Voettekst / ondertekening</label>
+                  <input type="text" id="cert-footer" placeholder="Uitgereikt door de Hike-leiding" />
+                </div>
+              </div>
+
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button class="btn btn-primary btn-sm" id="btn-save-cert">💾 Certificaat-instellingen opslaan</button>
+                <a class="btn btn-sm" href="/certificaten" target="_blank">🏅 Alle Certificaten openen (PDF)</a>
               </div>
             </div>
           </div>

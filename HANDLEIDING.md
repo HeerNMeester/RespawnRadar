@@ -92,4 +92,6 @@ Omdat dit project **nul externe afhankelijkheden** heeft en alle data opslaat in
 
 - **Live Kaart:** groepen die van de GPX-route afwijken springen automatisch bovenaan met een rode knipperende marker. Klik op een groep voor hun volledige gelopen spoor, afwijking in meters, postentijden en batterijpercentage.
 - **Slecht bereik:** als een groep door een bos zonder 4G loopt, zie je ze oranje worden ("Geen signaal — 14 min geleden"). Zodra ze weer even bereik hebben stuurt Traccar Client de volledige opgespaarde buffer door en worden alle gemiste route- en postentijden automatisch met terugwerkende kracht aangevuld.
-- **Na afloop:** ga naar **📊 Statistieken & Posten** en klik op **📥 Export Excel (CSV)** voor een compleet overzicht van afstanden, snelheden, afwijkingen en alle post-aankomst/etappetijden, of download per groep het gelopen `.gpx`-bestand.
+- **Na afloop (Statistieken & PDF Certificaten):**
+  - Ga naar **📊 Statistieken & Posten** en klik op **📥 Export Excel (CSV)** voor alle afstanden, snelheden, afwijkingen en postentijden, of download per groep het gelopen `.gpx`-bestand.
+  - **🏅 PDF Certificaten:** upload onder **⚙️ GPX, Groepen & Setup → 🏅 Hike Certificaten & Kamp-logo** jullie kamplogo (PNG/JPG/SVG) en optionele subtitel/voettekst. Klik daarna bij een groep op **🏅 PDF** (of op **🏅 Alle Certificaten (PDF)** voor alle actieve groepen in één bundel) en kies **🖨️ Opslaan als PDF / Printen** — elk certificaat past exact op één A4-liggende pagina inclusief kaart met de gelopen route!

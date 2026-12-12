@@ -1,0 +1,994 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hike Certificaat — PDF</title>
+  <style>
+    @page {
+      size: A4 landscape;
+      margin: 0;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      background: #1e293b;
+      color: #0f172a;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    }
+
+    /* Screen-only toolbar */
+    .toolbar {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      background: #0f172a;
+      color: #fff;
+      padding: 10px 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      box-shadow: 0 3px 12px rgba(0, 0, 0, 0.35);
+    }
+    .toolbar-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .toolbar-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 14px;
+      border-radius: 8px;
+      border: 1px solid #334155;
+      background: #1e293b;
+      color: #fff;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      text-decoration: none;
+    }
+    .btn:hover { background: #334155; }
+    .btn-primary {
+      background: #16a34a;
+      border-color: #16a34a;
+      color: #fff;
+    }
+    .btn-primary:hover { background: #15803d; }
+
+    .ctrl-select {
+      padding: 7px 10px;
+      border-radius: 7px;
+      border: 1px solid #475569;
+      background: #1e293b;
+      color: #fff;
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+    .ctrl-check {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12.5px;
+      color: #e2e8f0;
+      cursor: pointer;
+    }
+
+    .pages-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 24px;
+      padding: 24px 16px 48px 16px;
+    }
+
+    /* Exact A4 Landscape Sheet (297mm x 210mm) */
+    .cert-page {
+      width: 297mm;
+      height: 210mm;
+      background: #fffdf8;
+      position: relative;
+      overflow: hidden;
+      box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45);
+      padding: 9mm;
+      display: flex;
+      flex-direction: column;
+      page-break-after: always;
+      break-after: page;
+    }
+    .cert-page:last-child {
+      page-break-after: auto;
+      break-after: auto;
+    }
+
+    /* Double ceremonial scouting border */
+    .cert-frame {
+      flex: 1;
+      border: 2.5px solid #14532d;
+      border-radius: 6px;
+      padding: 3.5mm;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      background: linear-gradient(180deg, #fffdf8 0%, #f8faf5 100%);
+    }
+    .cert-inner {
+      flex: 1;
+      border: 1px solid #ca8a04;
+      border-radius: 4px;
+      padding: 5.5mm 7mm 4.5mm 7mm;
+      display: flex;
+      flex-direction: column;
+      gap: 4.5mm;
+      overflow: hidden;
+    }
+
+    /* Header */
+    .cert-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding-bottom: 3.5mm;
+      border-bottom: 1.5px solid #d1d5db;
+    }
+    .header-brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+    .camp-logo {
+      max-height: 19mm;
+      max-width: 42mm;
+      object-fit: contain;
+      display: block;
+    }
+    .cert-kicker {
+      font-size: 9pt;
+      font-weight: 800;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: #a16207;
+    }
+    .cert-hike-title {
+      font-size: 19pt;
+      font-weight: 900;
+      color: #14532d;
+      line-height: 1.1;
+      margin-top: 1px;
+    }
+    .cert-subtitle {
+      font-size: 9.5pt;
+      color: #475569;
+      margin-top: 2px;
+    }
+
+    .group-banner {
+      text-align: right;
+      background: #14532d;
+      color: #fff;
+      padding: 3.5mm 6mm;
+      border-radius: 8px;
+      border-bottom: 3px solid #eab308;
+      min-width: 68mm;
+      flex-shrink: 0;
+    }
+    .group-banner-label {
+      font-size: 8pt;
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+      color: #bbf7d0;
+      font-weight: 700;
+    }
+    .group-banner-name {
+      font-size: 17pt;
+      font-weight: 900;
+      line-height: 1.15;
+      margin-top: 1px;
+    }
+    .group-banner-sub {
+      font-size: 8.5pt;
+      color: #fde68a;
+      margin-top: 2px;
+      font-weight: 600;
+    }
+
+    /* Main 2-column body */
+    .cert-body {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1.48fr 1fr;
+      gap: 6mm;
+      min-height: 0;
+    }
+
+    /* Route Map Panel */
+    .map-panel {
+      display: flex;
+      flex-direction: column;
+      border: 1.5px solid #cbd5e1;
+      border-radius: 8px;
+      overflow: hidden;
+      background: #eef2e9;
+      position: relative;
+      min-height: 0;
+    }
+    .map-canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      object-fit: cover;
+    }
+
+    /* Stats & Posts Column */
+    .stats-col {
+      display: flex;
+      flex-direction: column;
+      gap: 3.5mm;
+      min-height: 0;
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 2.8mm;
+    }
+    .kpi-card {
+      background: #ffffff;
+      border: 1px solid #d1d5db;
+      border-left: 3.5px solid #15803d;
+      border-radius: 6px;
+      padding: 2.4mm 3mm;
+    }
+    .kpi-card.gold { border-left-color: #ca8a04; }
+    .kpi-card.blue { border-left-color: #2563eb; }
+    .kpi-label {
+      font-size: 7.5pt;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: #64748b;
+    }
+    .kpi-value {
+      font-size: 13.5pt;
+      font-weight: 900;
+      color: #0f172a;
+      margin-top: 1px;
+      line-height: 1.1;
+    }
+    .kpi-sub {
+      font-size: 7.5pt;
+      color: #64748b;
+      margin-top: 1px;
+    }
+
+    .posts-box {
+      flex: 1;
+      background: #ffffff;
+      border: 1px solid #d1d5db;
+      border-radius: 6px;
+      padding: 2.8mm 3.5mm;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      overflow: hidden;
+    }
+    .posts-title {
+      font-size: 8.5pt;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: #14532d;
+      margin-bottom: 2mm;
+      display: flex;
+      justify-content: space-between;
+    }
+    .posts-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 8.2pt;
+    }
+    .posts-table th {
+      text-align: left;
+      font-size: 7.2pt;
+      color: #64748b;
+      border-bottom: 1px solid #e2e8f0;
+      padding: 1mm 1.5mm;
+    }
+    .posts-table td {
+      padding: 1.2mm 1.5mm;
+      border-bottom: 1px solid #f1f5f9;
+      white-space: nowrap;
+    }
+    .posts-table td.post-name {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 42mm;
+      font-weight: 700;
+    }
+
+    /* Footer */
+    .cert-footer {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 12px;
+      padding-top: 2.5mm;
+      border-top: 1px solid #e2e8f0;
+      font-size: 8.5pt;
+      color: #475569;
+    }
+    .sig-line {
+      min-width: 58mm;
+      border-top: 1px dashed #94a3b8;
+      padding-top: 1.5mm;
+      text-align: center;
+      font-size: 8pt;
+      color: #64748b;
+    }
+
+    .loading-msg {
+      color: #e2e8f0;
+      text-align: center;
+      padding: 60px 20px;
+      font-size: 16px;
+      font-weight: 600;
+    }
+
+    /* Print mode: pure A4 pages, zero margins, zero UI chrome */
+    @media print {
+      body {
+        background: #ffffff;
+      }
+      .toolbar, .no-print {
+        display: none !important;
+      }
+      .pages-wrap {
+        padding: 0;
+        gap: 0;
+      }
+      .cert-page {
+        box-shadow: none;
+        margin: 0;
+        width: 297mm;
+        height: 210mm;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar no-print">
+    <div class="toolbar-left">
+      <a class="btn" href="/">← Dashboard</a>
+      <strong id="toolbar-title">🏅 Hike Certificaten</strong>
+      <span id="toolbar-status" style="font-size:12px;color:#94a3b8;">Laden...</span>
+    </div>
+    <div class="toolbar-right">
+      <label class="ctrl-check" id="wrap-only-active" style="display:none;">
+        <input type="checkbox" id="chk-only-active" checked />
+        Alleen groepen met GPS-data
+      </label>
+      <select id="map-style-select" class="ctrl-select" title="Kaartachtergrond op het certificaat">
+        <option value="osm">🗺️ OpenStreetMap</option>
+        <option value="topo">🌲 Topo Wandelkaart</option>
+        <option value="clean">🧭 Strakke kaart (zonder achtergrond)</option>
+      </select>
+      <button class="btn btn-primary" id="btn-print-pdf">🖨️ Opslaan als PDF / Printen</button>
+    </div>
+  </div>
+
+  <div class="pages-wrap" id="pages-wrap">
+    <div class="loading-msg">Certificaten en routekaarten worden voorbereid...</div>
+  </div>
+
+  <script>
+    let certData = null;
+    let isSingleMode = false;
+    let singleGroupId = null;
+    const tileCache = new Map();
+
+    function esc(s) {
+      return String(s ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function fmtKm(m) {
+      if (m == null || !Number.isFinite(m)) return '0,00 km';
+      return `${(m / 1000).toFixed(2).replace('.', ',')} km`;
+    }
+
+    function fmtDur(sec) {
+      if (!sec || sec <= 0) return '—';
+      const h = Math.floor(sec / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      if (h > 0) return `${h}u ${String(m).padStart(2, '0')}m`;
+      return `${m} min`;
+    }
+
+    function fmtTime(ms) {
+      if (!ms) return '—';
+      return new Date(ms).toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit' });
+    }
+
+    function defaultCompassSvg() {
+      return `
+        <svg viewBox="0 0 64 64" width="60" height="60" xmlns="http://www.w3.org/2000/svg" aria-label="Scouting Kompas">
+          <circle cx="32" cy="32" r="29" fill="#14532d" stroke="#ca8a04" stroke-width="3"/>
+          <circle cx="32" cy="32" r="23" fill="none" stroke="#86efac" stroke-width="1" stroke-dasharray="2 3"/>
+          <polygon points="32,8 38,32 32,28 26,32" fill="#facc15"/>
+          <polygon points="32,56 38,32 32,36 26,32" fill="#ffffff" opacity="0.88"/>
+          <circle cx="32" cy="32" r="3.5" fill="#14532d" stroke="#facc15" stroke-width="1.5"/>
+        </svg>
+      `;
+    }
+
+    // ---------- Web Mercator & High-DPI Canvas Route Map ----------
+
+    function lonToTileX(lon, z) {
+      return ((lon + 180) / 360) * Math.pow(2, z);
+    }
+
+    function latToTileY(lat, z) {
+      const rad = (lat * Math.PI) / 180;
+      return ((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * Math.pow(2, z);
+    }
+
+    function loadTileImage(url) {
+      if (tileCache.has(url)) return tileCache.get(url);
+      const p = new Promise((resolve) => {
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        const timer = setTimeout(() => resolve(null), 7000);
+        img.onload = () => {
+          clearTimeout(timer);
+          resolve(img);
+        };
+        img.onerror = () => {
+          clearTimeout(timer);
+          resolve(null);
+        };
+        img.src = url;
+      });
+      tileCache.set(url, p);
+      return p;
+    }
+
+    function pickTileUrl(style, z, x, y) {
+      if (style === 'topo') {
+        return `https://tile.opentopomap.org/${z}/${x}/${y}.png`;
+      }
+      return `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
+    }
+
+    async function renderRouteMap(canvas, route, groupPoints, mapStyle) {
+      const W = 1100;
+      const H = 720;
+      canvas.width = W;
+      canvas.height = H;
+      const ctx = canvas.getContext('2d');
+
+      // Collect all coordinates to compute bounding box
+      const allCoords = [];
+      for (const p of route?.trackPoints || []) allCoords.push([p.lat, p.lon]);
+      for (const p of route?.posts || []) allCoords.push([p.lat, p.lon]);
+      for (const p of groupPoints || []) allCoords.push([p.lat, p.lon]);
+
+      // Background fallback (parchment + subtle topographic grid)
+      ctx.fillStyle = '#f3f6ee';
+      ctx.fillRect(0, 0, W, H);
+      ctx.strokeStyle = 'rgba(20, 83, 45, 0.08)';
+      ctx.lineWidth = 1;
+      for (let gx = 0; gx < W; gx += 55) {
+        ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, H); ctx.stroke();
+      }
+      for (let gy = 0; gy < H; gy += 55) {
+        ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(W, gy); ctx.stroke();
+      }
+
+      if (allCoords.length === 0) {
+        ctx.fillStyle = '#64748b';
+        ctx.font = 'bold 26px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('Geen GPX-route of GPS-punten beschikbaar', W / 2, H / 2);
+        return;
+      }
+
+      let minLat = Infinity, maxLat = -Infinity, minLon = Infinity, maxLon = -Infinity;
+      for (const [lat, lon] of allCoords) {
+        if (lat < minLat) minLat = lat;
+        if (lat > maxLat) maxLat = lat;
+        if (lon < minLon) minLon = lon;
+        if (lon > maxLon) maxLon = lon;
+      }
+
+      // Guard against single point
+      if (maxLat - minLat < 0.002) { minLat -= 0.002; maxLat += 0.002; }
+      if (maxLon - minLon < 0.003) { minLon -= 0.003; maxLon += 0.003; }
+
+      const centerLat = (minLat + maxLat) / 2;
+      const centerLon = (minLon + maxLon) / 2;
+
+      // Pick highest zoom where padded bbox fits into W x H
+      const padFrac = 0.80;
+      let zoom = 15;
+      for (let z = 16; z >= 10; z--) {
+        const spanX = (lonToTileX(maxLon, z) - lonToTileX(minLon, z)) * 256;
+        const spanY = (latToTileY(minLat, z) - latToTileY(maxLat, z)) * 256;
+        if (spanX <= W * padFrac && spanY <= H * padFrac) {
+          zoom = z;
+          break;
+        }
+      }
+
+      const centerPxX = lonToTileX(centerLon, zoom) * 256;
+      const centerPxY = latToTileY(centerLat, zoom) * 256;
+      const originPxX = centerPxX - W / 2;
+      const originPxY = centerPxY - H / 2;
+
+      const toCanvas = (lat, lon) => [
+        lonToTileX(lon, zoom) * 256 - originPxX,
+        latToTileY(lat, zoom) * 256 - originPxY,
+      ];
+
+      // Draw OSM / Topo map tiles if selected
+      if (mapStyle !== 'clean') {
+        const minTx = Math.floor(originPxX / 256);
+        const maxTx = Math.floor((originPxX + W) / 256);
+        const minTy = Math.floor(originPxY / 256);
+        const maxTy = Math.floor((originPxY + H) / 256);
+        const maxTileIdx = Math.pow(2, zoom);
+
+        const jobs = [];
+        for (let tx = minTx; tx <= maxTx; tx++) {
+          for (let ty = minTy; ty <= maxTy; ty++) {
+            if (ty < 0 || ty >= maxTileIdx) continue;
+            const normTx = ((tx % maxTileIdx) + maxTileIdx) % maxTileIdx;
+            const url = pickTileUrl(mapStyle, zoom, normTx, ty);
+            jobs.push(
+              loadTileImage(url).then((img) => {
+                if (img) {
+                  ctx.drawImage(img, tx * 256 - originPxX, ty * 256 - originPxY, 256, 256);
+                }
+              })
+            );
+          }
+        }
+        await Promise.all(jobs);
+
+        // Subtle warm wash so route lines stand out super crisply on print
+        ctx.fillStyle = 'rgba(255, 253, 248, 0.22)';
+        ctx.fillRect(0, 0, W, H);
+      }
+
+      // 1. Official GPX route (crisp blue line with white halo)
+      if (route?.trackPoints?.length > 1) {
+        const drawTrack = () => {
+          ctx.beginPath();
+          route.trackPoints.forEach((p, i) => {
+            const [x, y] = toCanvas(p.lat, p.lon);
+            if (i === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          });
+        };
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+
+        drawTrack();
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+        ctx.lineWidth = 9;
+        ctx.setLineDash([]);
+        ctx.stroke();
+
+        drawTrack();
+        ctx.strokeStyle = '#2563eb';
+        ctx.lineWidth = 4.5;
+        ctx.setLineDash(groupPoints?.length > 1 ? [10, 7] : []);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      // 2. Group's actual walked route (bold emerald Scouting green with white halo!)
+      if (groupPoints && groupPoints.length > 1) {
+        const drawWalked = () => {
+          ctx.beginPath();
+          groupPoints.forEach((p, i) => {
+            const [x, y] = toCanvas(p.lat, p.lon);
+            if (i === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          });
+        };
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+
+        drawWalked();
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.95)';
+        ctx.lineWidth = 10;
+        ctx.stroke();
+
+        drawWalked();
+        ctx.strokeStyle = '#15803d';
+        ctx.lineWidth = 5.5;
+        ctx.stroke();
+
+        // Start & End markers of walked track
+        const [sx, sy] = toCanvas(groupPoints[0].lat, groupPoints[0].lon);
+        ctx.beginPath();
+        ctx.arc(sx, sy, 8, 0, Math.PI * 2);
+        ctx.fillStyle = '#16a34a';
+        ctx.fill();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = '#ffffff';
+        ctx.stroke();
+
+        const lastPt = groupPoints[groupPoints.length - 1];
+        const [ex, ey] = toCanvas(lastPt.lat, lastPt.lon);
+        ctx.beginPath();
+        ctx.arc(ex, ey, 9, 0, Math.PI * 2);
+        ctx.fillStyle = '#dc2626';
+        ctx.fill();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = '#ffffff';
+        ctx.stroke();
+      }
+
+      // 3. Posts / Waypoints from GPX
+      for (const post of route?.posts || []) {
+        const [px, py] = toCanvas(post.lat, post.lon);
+        ctx.beginPath();
+        ctx.arc(px, py, 11, 0, Math.PI * 2);
+        ctx.fillStyle = '#0f172a';
+        ctx.fill();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = '#facc15';
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 12px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(String(post.order || '•'), px, py + 0.5);
+
+        // Label with white halo
+        const shortLabel = (post.name || '').slice(0, 22);
+        if (shortLabel) {
+          ctx.font = 'bold 13px sans-serif';
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.lineWidth = 4;
+          ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+          ctx.strokeText(shortLabel, px + 15, py);
+          ctx.fillStyle = '#0f172a';
+          ctx.fillText(shortLabel, px + 15, py);
+        }
+      }
+
+      // 4. Compass North Arrow (top-right)
+      const cx = W - 44;
+      const cy = 44;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 24, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#14532d';
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 15);
+      ctx.lineTo(cx + 6, cy + 4);
+      ctx.lineTo(cx, cy);
+      ctx.lineTo(cx - 6, cy + 4);
+      ctx.closePath();
+      ctx.fillStyle = '#dc2626';
+      ctx.fill();
+
+      ctx.fillStyle = '#0f172a';
+      ctx.font = 'bold 11px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('N', cx, cy + 13);
+
+      // 5. Metric Scale Bar (bottom-right)
+      const metersPerPx = (156543.03392 * Math.cos((centerLat * Math.PI) / 180)) / Math.pow(2, zoom);
+      const niceSteps = [100, 200, 250, 500, 1000, 2000, 5000];
+      let scaleM = 500;
+      for (const s of niceSteps) {
+        if (s / metersPerPx >= 95 && s / metersPerPx <= 220) {
+          scaleM = s;
+          break;
+        }
+      }
+      const barPx = Math.round(scaleM / metersPerPx);
+      const sx2 = W - 20 - barPx;
+      const sy2 = H - 26;
+      ctx.fillStyle = 'rgba(255,255,255,0.88)';
+      ctx.fillRect(sx2 - 10, sy2 - 22, barPx + 20, 32);
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(sx2, sy2 - 4);
+      ctx.lineTo(sx2, sy2 + 2);
+      ctx.lineTo(sx2 + barPx, sy2 + 2);
+      ctx.lineTo(sx2 + barPx, sy2 - 4);
+      ctx.stroke();
+      ctx.fillStyle = '#0f172a';
+      ctx.font = 'bold 13px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(scaleM >= 1000 ? `${scaleM / 1000} km` : `${scaleM} m`, sx2 + barPx / 2, sy2 - 11);
+
+      // 6. Legend pill (bottom-left)
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+      ctx.fillRect(14, H - 44, 415, 30);
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(14, H - 44, 415, 30);
+
+      ctx.strokeStyle = '#2563eb';
+      ctx.lineWidth = 4;
+      ctx.setLineDash([7, 5]);
+      ctx.beginPath(); ctx.moveTo(26, H - 29); ctx.lineTo(56, H - 29); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#0f172a';
+      ctx.font = 'bold 13px sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('GPX-route', 63, H - 29);
+
+      ctx.strokeStyle = '#15803d';
+      ctx.lineWidth = 5;
+      ctx.beginPath(); ctx.moveTo(148, H - 29); ctx.lineTo(178, H - 29); ctx.stroke();
+      ctx.fillText('Gelopen route', 185, H - 29);
+
+      ctx.beginPath();
+      ctx.arc(306, H - 29, 7, 0, Math.PI * 2);
+      ctx.fillStyle = '#0f172a';
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#facc15';
+      ctx.stroke();
+      ctx.fillStyle = '#0f172a';
+      ctx.fillText('Posten', 320, H - 29);
+
+      if (mapStyle !== 'clean') {
+        ctx.fillStyle = 'rgba(15,23,42,0.55)';
+        ctx.font = '10px sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText('© OpenStreetMap-bijdragers', 16, 16);
+      }
+    }
+
+    // ---------- Build Certificate DOM ----------
+
+    function buildCertificateHtml(item, idx, data) {
+      const g = item.stats;
+      const cert = data.certificate || {};
+      const dateText =
+        cert.dateLabel ||
+        new Date(g.startedAt || data.generatedAt || Date.now()).toLocaleDateString('nl-NL', {
+          day: 'numeric',
+          month: 'long',
+          year: 'numeric',
+        });
+
+      const logoHtml = cert.hasLogo
+        ? `<img class="camp-logo" src="/api/logo?v=${cert.logoUpdatedAt || 1}" alt="Kamplogo" />`
+        : defaultCompassSvg();
+
+      const onRoutePct = Math.max(0, Math.min(100, Math.round((100 - (g.offRoutePct || 0)) * 10) / 10));
+      const startEndStr =
+        g.startedAt && g.lastSeenMs ? `${fmtTime(g.startedAt)} → ${fmtTime(g.lastSeenMs)}` : '—';
+
+      const cps = g.checkpoints || [];
+      const postsHtml =
+        cps.length > 0
+          ? `<table class="posts-table">
+              <thead>
+                <tr>
+                  <th>Post</th>
+                  <th>Aankomst</th>
+                  <th>Etappe</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${cps
+                  .slice(0, 9)
+                  .map(
+                    (cp) => `<tr>
+                      <td class="post-name">${esc(cp.postName)}</td>
+                      <td>${cp.visited ? fmtTime(cp.arrivedAt) : '—'}</td>
+                      <td>${cp.visited && cp.legSec != null ? fmtDur(cp.legSec) : '—'}</td>
+                      <td>${cp.visited ? '✅' : '⬜'}</td>
+                    </tr>`
+                  )
+                  .join('')}
+              </tbody>
+            </table>`
+          : `<div style="font-size:9pt;color:#64748b;margin-top:6px;">Geen losse posten (&lt;wpt&gt;) in het GPX-bestand.</div>`;
+
+      return `
+        <section class="cert-page">
+          <div class="cert-frame">
+            <div class="cert-inner">
+              <header class="cert-header">
+                <div class="header-brand">
+                  ${logoHtml}
+                  <div>
+                    <div class="cert-kicker">Hike Certificaat</div>
+                    <div class="cert-hike-title">${esc(data.hikeName || 'Scouting Hike')}</div>
+                    <div class="cert-subtitle">${esc(cert.subtitle ? `${cert.subtitle} • ${dateText}` : dateText)}</div>
+                  </div>
+                </div>
+                <div class="group-banner">
+                  <div class="group-banner-label">Behaald door</div>
+                  <div class="group-banner-name">${esc(g.name)}</div>
+                  <div class="group-banner-sub">${g.pointCount > 0 ? 'Heeft de hike volbracht!' : 'Deelnemende groep'}</div>
+                </div>
+              </header>
+
+              <div class="cert-body">
+                <div class="map-panel">
+                  <canvas class="map-canvas" id="cert-canvas-${idx}"></canvas>
+                </div>
+
+                <div class="stats-col">
+                  <div class="kpi-grid">
+                    <div class="kpi-card">
+                      <div class="kpi-label">🥾 Gelopen afstand</div>
+                      <div class="kpi-value">${fmtKm(g.walkedDistM)}</div>
+                      <div class="kpi-sub">${data.route ? `Route: ${fmtKm(data.route.totalDistM)} (${g.routeProgressPct}%)` : `${g.pointCount} GPS-punten`}</div>
+                    </div>
+                    <div class="kpi-card gold">
+                      <div class="kpi-label">⏱️ Totale looptijd</div>
+                      <div class="kpi-value">${fmtDur(g.totalDurationSec)}</div>
+                      <div class="kpi-sub">Bewegend: ${fmtDur(g.movingDurationSec)}</div>
+                    </div>
+                    <div class="kpi-card blue">
+                      <div class="kpi-label">⚡ Gem. snelheid</div>
+                      <div class="kpi-value">${String(g.avgSpeedKmh).replace('.', ',')} km/u</div>
+                      <div class="kpi-sub">Bewegend: ${String(g.movingSpeedKmh).replace('.', ',')} km/u</div>
+                    </div>
+                    <div class="kpi-card">
+                      <div class="kpi-label">🎯 Op de route</div>
+                      <div class="kpi-value">${String(onRoutePct).replace('.', ',')}%</div>
+                      <div class="kpi-sub">Max. afwijking: ${g.maxDistToRouteM} m</div>
+                    </div>
+                    <div class="kpi-card gold">
+                      <div class="kpi-label">🚩 Posten bezocht</div>
+                      <div class="kpi-value">${g.checkpointsVisitedCount} / ${g.totalCheckpointsCount}</div>
+                      <div class="kpi-sub">Status: ${esc(g.statusLabel)}</div>
+                    </div>
+                    <div class="kpi-card blue">
+                      <div class="kpi-label">🕐 Start → Eind</div>
+                      <div class="kpi-value" style="font-size:11.5pt;">${startEndStr}</div>
+                      <div class="kpi-sub">Groep-ID: ${esc(g.id)}</div>
+                    </div>
+                  </div>
+
+                  <div class="posts-box">
+                    <div class="posts-title">
+                      <span>🚩 Posten &amp; Etappetijden</span>
+                      <span>${g.checkpointsVisitedCount}/${g.totalCheckpointsCount}</span>
+                    </div>
+                    ${postsHtml}
+                  </div>
+                </div>
+              </div>
+
+              <footer class="cert-footer">
+                <div>
+                  <strong>${esc(data.hikeName || 'Scouting Hike')}</strong> — ${esc(dateText)}
+                </div>
+                <div class="sig-line">
+                  ${esc(cert.footer || 'Uitgereikt door de Hike-leiding')}
+                </div>
+              </footer>
+            </div>
+          </div>
+        </section>
+      `;
+    }
+
+    async function renderAll() {
+      const wrap = document.getElementById('pages-wrap');
+      const statusEl = document.getElementById('toolbar-status');
+      const mapStyle = document.getElementById('map-style-select').value;
+      const onlyActive = document.getElementById('chk-only-active').checked;
+
+      let items = certData.items || [];
+      if (!isSingleMode && onlyActive) {
+        const active = items.filter((it) => it.stats.pointCount > 0);
+        if (active.length > 0) items = active;
+      }
+
+      if (items.length === 0) {
+        wrap.innerHTML = '<div class="loading-msg">Geen groepen gevonden om certificaten voor te maken.</div>';
+        return;
+      }
+
+      if (isSingleMode) {
+        const gName = items[0].stats.name;
+        document.title = `Certificaat - ${gName} - ${certData.hikeName || 'Hike'}`;
+        document.getElementById('toolbar-title').textContent = `🏅 Certificaat: ${gName}`;
+      } else {
+        document.title = `Alle Certificaten - ${certData.hikeName || 'Hike'}`;
+        document.getElementById('toolbar-title').textContent = `🏅 Certificatenbundel (${items.length} groepen)`;
+      }
+
+      wrap.innerHTML = items.map((it, idx) => buildCertificateHtml(it, idx, certData)).join('');
+      statusEl.textContent = `Kaarten tekenen (0/${items.length})...`;
+
+      for (let i = 0; i < items.length; i++) {
+        const canvas = document.getElementById(`cert-canvas-${i}`);
+        if (canvas) {
+          await renderRouteMap(canvas, certData.route, items[i].points, mapStyle);
+        }
+        statusEl.textContent = `Kaarten tekenen (${i + 1}/${items.length})...`;
+      }
+
+      statusEl.textContent = `✅ Klaar! (${items.length} A4-pagina${items.length === 1 ? '' : "'s"} — kies "Opslaan als PDF" in het printvenster)`;
+    }
+
+    async function boot() {
+      const parts = window.location.pathname.split('/').filter(Boolean);
+      if (parts[0] === 'certificaat' && parts[1]) {
+        isSingleMode = true;
+        singleGroupId = decodeURIComponent(parts[1]);
+      } else {
+        document.getElementById('wrap-only-active').style.display = 'inline-flex';
+      }
+
+      const url = isSingleMode
+        ? `/api/certificates/data?groupId=${encodeURIComponent(singleGroupId)}`
+        : '/api/certificates/data';
+
+      try {
+        const res = await fetch(url, { cache: 'no-store' });
+        if (res.status === 401) {
+          document.getElementById('pages-wrap').innerHTML =
+            '<div class="loading-msg">🔒 Log eerst in met de Leiding-PIN op het <a href="/" style="color:#86efac;">hoofddashboard</a> en open het certificaat daarna opnieuw.</div>';
+          return;
+        }
+        if (!res.ok) throw new Error('Kon certificaatdata niet laden.');
+        certData = await res.json();
+        await renderAll();
+      } catch (err) {
+        document.getElementById('pages-wrap').innerHTML = `<div class="loading-msg">Fout: ${esc(err.message)}</div>`;
+      }
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      document.getElementById('btn-print-pdf').addEventListener('click', () => window.print());
+      document.getElementById('map-style-select').addEventListener('change', () => {
+        if (certData) renderAll();
+      });
+      document.getElementById('chk-only-active').addEventListener('change', () => {
+        if (certData) renderAll();
+      });
+      boot();
+    });
+  </script>
+</body>
+</html>

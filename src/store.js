@@ -71,6 +71,13 @@ class HikeStore {
       leaderPin: '',
       authSecret: crypto.randomBytes(24).toString('hex'),
       trackingWindow: { start: '', end: '' },
+      certificate: {
+        subtitle: '',
+        footer: 'Uitgereikt door de Hike-leiding',
+        dateLabel: '',
+        logoDataUrl: '',
+        logoUpdatedAt: 0,
+      },
       settings: { ...DEFAULT_SETTINGS },
       route: null,
       groups: createDefaultGroups(30),
@@ -102,6 +109,7 @@ class HikeStore {
           leaderPin: typeof loaded.leaderPin === 'string' ? loaded.leaderPin : '',
           authSecret: loaded.authSecret || crypto.randomBytes(24).toString('hex'),
           trackingWindow: normalizeTrackingWindow(loaded.trackingWindow),
+          certificate: normalizeCertificate(loaded.certificate),
           settings: { ...DEFAULT_SETTINGS, ...(loaded.settings || {}) },
           route: loaded.route || null,
           groups:
@@ -391,6 +399,37 @@ class HikeStore {
     this.saveState();
   }
 
+  updateCertificate(certInput) {
+    if (!certInput || typeof certInput !== 'object') return this.state.certificate;
+    const prev = normalizeCertificate(this.state.certificate);
+    const next = { ...prev };
+
+    if (typeof certInput.subtitle === 'string') next.subtitle = certInput.subtitle.trim().slice(0, 140);
+    if (typeof certInput.footer === 'string') next.footer = certInput.footer.trim().slice(0, 160);
+    if (typeof certInput.dateLabel === 'string') next.dateLabel = certInput.dateLabel.trim().slice(0, 60);
+
+    if (typeof certInput.logoDataUrl === 'string') {
+      const trimmed = certInput.logoDataUrl.trim();
+      if (!trimmed) {
+        next.logoDataUrl = '';
+        next.logoUpdatedAt = Date.now();
+      } else {
+        if (!/^data:image\/(png|jpeg|jpg|webp|svg\+xml|gif);base64,/i.test(trimmed)) {
+          throw new Error('Alleen PNG, JPG, WebP, GIF of SVG afbeeldingen worden ondersteund.');
+        }
+        if (trimmed.length > 3 * 1024 * 1024) {
+          throw new Error('Logo is te groot (maximaal ~2 MB).');
+        }
+        next.logoDataUrl = trimmed;
+        next.logoUpdatedAt = Date.now();
+      }
+    }
+
+    this.state.certificate = next;
+    this.saveState();
+    return next;
+  }
+
   setGroups(groupsInput) {
     if (!Array.isArray(groupsInput) || groupsInput.length === 0) {
       throw new Error('Minimaal 1 groep vereist.');
@@ -490,6 +529,7 @@ class HikeStore {
       leaderPin: typeof backup.state.leaderPin === 'string' ? backup.state.leaderPin : '',
       authSecret: backup.state.authSecret || this.state.authSecret || crypto.randomBytes(24).toString('hex'),
       trackingWindow: normalizeTrackingWindow(backup.state.trackingWindow),
+      certificate: normalizeCertificate(backup.state.certificate),
       settings: { ...DEFAULT_SETTINGS, ...(backup.state.settings || {}) },
       route: backup.state.route || null,
       groups:
@@ -514,6 +554,24 @@ class HikeStore {
     }
     this._rewritePointsFile();
   }
+}
+
+function normalizeCertificate(cert) {
+  const defaults = {
+    subtitle: '',
+    footer: 'Uitgereikt door de Hike-leiding',
+    dateLabel: '',
+    logoDataUrl: '',
+    logoUpdatedAt: 0,
+  };
+  if (!cert || typeof cert !== 'object') return defaults;
+  return {
+    subtitle: typeof cert.subtitle === 'string' ? cert.subtitle : '',
+    footer: typeof cert.footer === 'string' ? cert.footer : defaults.footer,
+    dateLabel: typeof cert.dateLabel === 'string' ? cert.dateLabel : '',
+    logoDataUrl: typeof cert.logoDataUrl === 'string' ? cert.logoDataUrl : '',
+    logoUpdatedAt: Number(cert.logoUpdatedAt) || 0,
+  };
 }
 
 function normalizeTrackingWindow(win) {

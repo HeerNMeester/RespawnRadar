@@ -581,6 +581,7 @@ function renderDrawer(g, points) {
   body.innerHTML = `
     <div style="display:flex;gap:6px;flex-wrap:wrap;">
       ${g.lastPoint ? `<button class="btn btn-sm btn-primary" id="btn-drawer-zoom">📍 Zoom op groep</button>` : ''}
+      <a class="btn btn-sm btn-primary" href="/certificaat/${encodeURIComponent(g.id)}" target="_blank">🏅 PDF Certificaat</a>
       <a class="btn btn-sm" href="/api/group/${encodeURIComponent(g.id)}/gpx" download>📥 Download GPX</a>
       <button class="btn btn-sm" id="btn-drawer-clear">🗑️ Wis punten</button>
     </div>
@@ -773,7 +774,10 @@ function renderStatsView() {
         <td>${g.checkpointsVisitedCount}/${g.totalCheckpointsCount}</td>
         <td>${g.battery != null ? `${g.battery}%` : '—'}</td>
         <td>${g.pointCount > 0 ? fmtAgo(g.minutesSinceLastFix) : '—'}</td>
-        <td><a class="btn btn-sm" href="/api/group/${encodeURIComponent(g.id)}/gpx" download onclick="event.stopPropagation()">GPX</a></td>
+        <td style="display:flex;gap:4px;">
+          <a class="btn btn-sm btn-primary" href="/certificaat/${encodeURIComponent(g.id)}" target="_blank" onclick="event.stopPropagation()">🏅 PDF</a>
+          <a class="btn btn-sm" href="/api/group/${encodeURIComponent(g.id)}/gpx" download onclick="event.stopPropagation()">GPX</a>
+        </td>
       </tr>`
     )
     .join('');
@@ -884,6 +888,9 @@ function renderSetupView() {
     document.getElementById('set-stationary').value = appState.settings.stationaryMinutes;
     document.getElementById('set-track-start').value = appState.trackingWindow?.start || '';
     document.getElementById('set-track-end').value = appState.trackingWindow?.end || '';
+    document.getElementById('cert-subtitle').value = appState.certificate?.subtitle || '';
+    document.getElementById('cert-date').value = appState.certificate?.dateLabel || '';
+    document.getElementById('cert-footer').value = appState.certificate?.footer || 'Uitgereikt door de Hike-leiding';
     document.getElementById('groups-textarea').value = (appState.groups || [])
       .map((g) => `${g.id};${g.name}`)
       .join('\n');
@@ -894,6 +901,18 @@ function renderSetupView() {
 
   document.getElementById('local-urls-info').innerHTML =
     `Lokaal bereikbaar op: ${(appState.localUrls || []).map((u) => `<code>${escapeHtml(u)}</code>`).join(' • ')}`;
+
+  const certLogoPrev = document.getElementById('cert-logo-preview');
+  const btnRemoveLogo = document.getElementById('btn-remove-logo');
+  if (certLogoPrev) {
+    if (appState.certificate?.hasLogo) {
+      certLogoPrev.innerHTML = `<img src="/api/logo?v=${appState.certificate.logoUpdatedAt || 1}" alt="Kamplogo" style="max-width:100%;max-height:100%;object-fit:contain;" />`;
+      if (btnRemoveLogo) btnRemoveLogo.style.display = 'inline-flex';
+    } else {
+      certLogoPrev.innerHTML = '<span class="muted" style="font-size:11px;text-align:center;padding:4px;">Geen logo</span>';
+      if (btnRemoveLogo) btnRemoveLogo.style.display = 'none';
+    }
+  }
 
   const winBox = document.getElementById('window-status-box');
   const win = appState.trackingWindow;
@@ -1335,6 +1354,65 @@ function wireEvents() {
 
   document.getElementById('btn-window-clear').addEventListener('click', () => {
     saveTrackingWindow('', '');
+  });
+
+  // Certificate settings & Camp logo upload
+  document.getElementById('btn-save-cert').addEventListener('click', async () => {
+    try {
+      await apiJson('/api/certificate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          subtitle: document.getElementById('cert-subtitle').value,
+          dateLabel: document.getElementById('cert-date').value,
+          footer: document.getElementById('cert-footer').value,
+        }),
+      });
+      showToast('Certificaat-instellingen opgeslagen!', 'success');
+      await fetchState();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  });
+
+  document.getElementById('cert-logo-input').addEventListener('change', (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      showToast('Logo is te groot (maximaal 2 MB).', 'error');
+      e.target.value = '';
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        await apiJson('/api/certificate', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ logoDataUrl: reader.result }),
+        });
+        showToast('Kamplogo geüpload!', 'success');
+        await fetchState();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  });
+
+  document.getElementById('btn-remove-logo').addEventListener('click', async () => {
+    try {
+      await apiJson('/api/certificate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ logoDataUrl: '' }),
+      });
+      showToast('Kamplogo verwijderd.');
+      await fetchState();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
   });
 
   // Save thresholds

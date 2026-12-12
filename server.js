@@ -123,12 +123,20 @@ function buildFullStateSnapshot() {
     activeBikesCount: bikes.filter((b) => b.status === 'active').length,
   };
 
+  const cert = store.state.certificate || {};
   return {
     hikeName: store.state.hikeName,
     publicUrl: store.state.publicUrl,
     pinEnabled: Boolean(store.state.leaderPin),
     leaderPin: store.state.leaderPin || '',
     trackingWindow: store.getTrackingWindowStatus(now),
+    certificate: {
+      subtitle: cert.subtitle || '',
+      footer: cert.footer || 'Uitgereikt door de Hike-leiding',
+      dateLabel: cert.dateLabel || '',
+      hasLogo: Boolean(cert.logoDataUrl),
+      logoUpdatedAt: cert.logoUpdatedAt || 0,
+    },
     localUrls: getLocalUrls(),
     port: PORT,
     settings,
@@ -438,6 +446,83 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    // 5b. Camp logo image endpoint (served as binary image so /api/state stays tiny)
+    if (pathname === '/api/logo' && req.method === 'GET') {
+      const dataUrl = store.state.certificate?.logoDataUrl || '';
+      const m = dataUrl.match(/^data:(image\/[a-z0-9.+-]+);base64,([\s\S]+)$/i);
+      if (!m) {
+        sendText(res, 404, 'Geen logo ingesteld');
+        return;
+      }
+      const mime = m[1];
+      const buf = Buffer.from(m[2], 'base64');
+      res.writeHead(200, {
+        'Content-Type': mime,
+        'Cache-Control': 'no-cache',
+      });
+      res.end(buf);
+      return;
+    }
+
+    // 5c. Update certificate settings & camp logo
+    if (pathname === '/api/certificate' && req.method === 'POST') {
+      const body = JSON.parse(await readBody(req, 5 * 1024 * 1024));
+      store.updateCertificate(body);
+      scheduleBroadcast('certificate');
+      const cert = store.state.certificate;
+      sendJson(res, 200, {
+        ok: true,
+        certificate: {
+          subtitle: cert.subtitle,
+          footer: cert.footer,
+          dateLabel: cert.dateLabel,
+          hasLogo: Boolean(cert.logoDataUrl),
+          logoUpdatedAt: cert.logoUpdatedAt,
+        },
+      });
+      return;
+    }
+
+    // 5d. Certificate data bundle (single ?groupId=... or all scout groups)
+    if (pathname === '/api/certificates/data' && req.method === 'GET') {
+      const now = Date.now();
+      const targetId = urlObj.searchParams.get('groupId');
+      const route = store.state.route;
+      const settings = store.state.settings;
+      const cert = store.state.certificate || {};
+
+      const selectedGroups = targetId
+        ? store.state.groups.filter((g) => g.id === targetId)
+        : store.state.groups;
+
+      if (targetId && selectedGroups.length === 0) {
+        sendJson(res, 404, { error: 'Groep niet gevonden.' });
+        return;
+      }
+
+      const items = selectedGroups.map((g) => {
+        const points = store.getGroupPoints(g.id);
+        const stats = computeGroupStats(g, points, route, settings, now);
+        return { stats, points };
+      });
+
+      sendJson(res, 200, {
+        hikeName: store.state.hikeName,
+        certificate: {
+          subtitle: cert.subtitle || '',
+          footer: cert.footer || 'Uitgereikt door de Hike-leiding',
+          dateLabel: cert.dateLabel || '',
+          hasLogo: Boolean(cert.logoDataUrl),
+          logoUpdatedAt: cert.logoUpdatedAt || 0,
+        },
+        route,
+        settings,
+        items,
+        generatedAt: now,
+      });
+      return;
+    }
+
     // 6. Excel-ready CSV export of all stats & checkpoint times
     if (pathname === '/api/export/csv' && req.method === 'GET') {
       const snap = buildFullStateSnapshot();
@@ -580,6 +665,12 @@ const server = http.createServer(async (req, res) => {
     // 14b. Mobile Fietsploeg map view (/fiets or /bike)
     if (pathname === '/fiets' || pathname === '/fiets/' || pathname === '/bike') {
       serveStaticFile(res, path.join(PUBLIC_DIR, 'fiets.html'));
+      return;
+    }
+
+    // 14c. Printable PDF Certificates (/certificaat/:groupId or /certificaten)
+    if (pathname === '/certificaten' || pathname === '/certificaten/' || pathname.startsWith('/certificaat/')) {
+      serveStaticFile(res, path.join(PUBLIC_DIR, 'certificaat.html'));
       return;
     }
 
