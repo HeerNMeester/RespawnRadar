@@ -18,6 +18,7 @@ const { parseGpx, buildGroupGpx } = require('./src/gpx');
 const { computeGroupStats, computeBikeStats, buildStatsCsv } = require('./src/analytics');
 const { parseIncomingTrackRequest } = require('./src/ingest');
 const { HikeSimulator } = require('./src/simulator');
+const { buildA4LandscapePdfFromJpeg, sanitizeFilename } = require('./src/pdf');
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
@@ -39,6 +40,26 @@ const MIME_TYPES = {
 const store = new HikeStore(DATA_DIR);
 const sseClients = new Set();
 const recentPings = [];
+const tileProxyCache = new Map();
+
+function resolveCertificateDir(rawDir) {
+  const cleaned = typeof rawDir === 'string' && rawDir.trim() ? rawDir.trim() : 'certificaten';
+  return path.isAbsolute(cleaned) ? path.normalize(cleaned) : path.resolve(__dirname, cleaned);
+}
+
+function buildCertMeta(cert) {
+  const c = cert || {};
+  const outputDir = c.outputDir || 'certificaten';
+  return {
+    subtitle: c.subtitle || '',
+    footer: c.footer || 'Uitgereikt door de Hike-leiding',
+    dateLabel: c.dateLabel || '',
+    outputDir,
+    resolvedOutputDir: resolveCertificateDir(outputDir),
+    hasLogo: Boolean(c.logoDataUrl),
+    logoUpdatedAt: c.logoUpdatedAt || 0,
+  };
+}
 
 function recordRecentPings(points) {
   for (const pt of points) {
@@ -123,20 +144,13 @@ function buildFullStateSnapshot() {
     activeBikesCount: bikes.filter((b) => b.status === 'active').length,
   };
 
-  const cert = store.state.certificate || {};
   return {
     hikeName: store.state.hikeName,
     publicUrl: store.state.publicUrl,
     pinEnabled: Boolean(store.state.leaderPin),
     leaderPin: store.state.leaderPin || '',
     trackingWindow: store.getTrackingWindowStatus(now),
-    certificate: {
-      subtitle: cert.subtitle || '',
-      footer: cert.footer || 'Uitgereikt door de Hike-leiding',
-      dateLabel: cert.dateLabel || '',
-      hasLogo: Boolean(cert.logoDataUrl),
-      logoUpdatedAt: cert.logoUpdatedAt || 0,
-    },
+    certificate: buildCertMeta(store.state.certificate),
     localUrls: getLocalUrls(),
     port: PORT,
     settings,
@@ -464,21 +478,14 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
-    // 5c. Update certificate settings & camp logo
+    // 5c. Update certificate settings, output folder & camp logo
     if (pathname === '/api/certificate' && req.method === 'POST') {
       const body = JSON.parse(await readBody(req, 5 * 1024 * 1024));
       store.updateCertificate(body);
       scheduleBroadcast('certificate');
-      const cert = store.state.certificate;
       sendJson(res, 200, {
         ok: true,
-        certificate: {
-          subtitle: cert.subtitle,
-          footer: cert.footer,
-          dateLabel: cert.dateLabel,
-          hasLogo: Boolean(cert.logoDataUrl),
-          logoUpdatedAt: cert.logoUpdatedAt,
-        },
+        certificate: buildCertMeta(store.state.certificate),
       });
       return;
     }
@@ -489,7 +496,6 @@ const server = http.createServer(async (req, res) => {
       const targetId = urlObj.searchParams.get('groupId');
       const route = store.state.route;
       const settings = store.state.settings;
-      const cert = store.state.certificate || {};
 
       const selectedGroups = targetId
         ? store.state.groups.filter((g) => g.id === targetId)
@@ -508,18 +514,90 @@ const server = http.createServer(async (req, res) => {
 
       sendJson(res, 200, {
         hikeName: store.state.hikeName,
-        certificate: {
-          subtitle: cert.subtitle || '',
-          footer: cert.footer || 'Uitgereikt door de Hike-leiding',
-          dateLabel: cert.dateLabel || '',
-          hasLogo: Boolean(cert.logoDataUrl),
-          logoUpdatedAt: cert.logoUpdatedAt || 0,
-        },
+        certificate: buildCertMeta(store.state.certificate),
         route,
         settings,
         items,
         generatedAt: now,
       });
+      return;
+    }
+
+    // 5e. Save generated A4 PDF certificate directly into configured output folder on disk
+    if (pathname === '/api/certificates/save-pdf' && req.method === 'POST') {
+      const body = JSON.parse(await readBody(req, 15 * 1024 * 1024));
+      const jpegDataUrl = String(body.jpegDataUrl || '');
+      const m = jpegDataUrl.match(/^data:image\/jpe?g;base64,([\s\S]+)$/i);
+      if (!m) {
+        sendJson(res, 400, { ok: false, error: 'Ongeldige JPEG-data ontvangen.' });
+        return;
+      }
+
+      const jpegBuf = Buffer.from(m[1], 'base64');
+      const groupLabel = String(body.groupName || body.groupId || 'Groep');
+      const hikeLabel = String(store.state.hikeName || 'Hike');
+      const title = `Certificaat - ${groupLabel} - ${hikeLabel}`;
+      const pdfBuf = buildA4LandscapePdfFromJpeg(jpegBuf, { title });
+
+      const rawDir =
+        typeof body.outputDir === 'string' && body.outputDir.trim()
+          ? body.outputDir.trim()
+          : store.state.certificate?.outputDir || 'certificaten';
+      const targetDir = resolveCertificateDir(rawDir);
+      fs.mkdirSync(targetDir, { recursive: true });
+
+      const filename = `${sanitizeFilename(title)}.pdf`;
+      const filePath = path.join(targetDir, filename);
+      fs.writeFileSync(filePath, pdfBuf);
+
+      sendJson(res, 200, {
+        ok: true,
+        filename,
+        filePath,
+        outputDir: targetDir,
+        sizeBytes: pdfBuf.length,
+      });
+      return;
+    }
+
+    // 5f. Same-origin cached map tile proxy for crisp CORS-free PDF rendering (OSM & OpenTopoMap)
+    const tileMatch = pathname.match(/^\/api\/map-tile\/(osm|topo)\/(\d{1,2})\/(\d+)\/(\d+)\.png$/);
+    if (tileMatch && req.method === 'GET') {
+      const [, style, z, x, y] = tileMatch;
+      const cacheKey = `${style}/${z}/${x}/${y}`;
+      if (tileProxyCache.has(cacheKey)) {
+        const cached = tileProxyCache.get(cacheKey);
+        res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=3600' });
+        res.end(cached);
+        return;
+      }
+      const upstream =
+        style === 'topo'
+          ? `https://tile.opentopomap.org/${z}/${x}/${y}.png`
+          : `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
+      try {
+        const ac = new AbortController();
+        const timer = setTimeout(() => ac.abort(), 6000);
+        const upstreamRes = await fetch(upstream, {
+          headers: { 'User-Agent': 'RespawnRadar-ScoutHikeTracker/1.0' },
+          signal: ac.signal,
+        });
+        clearTimeout(timer);
+        if (!upstreamRes.ok) {
+          sendText(res, 404, 'Tile niet beschikbaar');
+          return;
+        }
+        const buf = Buffer.from(await upstreamRes.arrayBuffer());
+        if (tileProxyCache.size > 350) {
+          const firstKey = tileProxyCache.keys().next().value;
+          tileProxyCache.delete(firstKey);
+        }
+        tileProxyCache.set(cacheKey, buf);
+        res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=3600' });
+        res.end(buf);
+      } catch {
+        sendText(res, 404, 'Tile offline');
+      }
       return;
     }
 

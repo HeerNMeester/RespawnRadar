@@ -82,6 +82,28 @@
       font-size: 12.5px;
       font-weight: 600;
     }
+    .ctrl-input {
+      padding: 7px 10px;
+      border-radius: 7px;
+      border: 1px solid #475569;
+      background: #0f172a;
+      color: #e2e8f0;
+      font-size: 12.5px;
+      width: 220px;
+    }
+    .save-banner {
+      background: #14532d;
+      color: #dcfce7;
+      padding: 10px 18px;
+      font-size: 13px;
+      font-weight: 700;
+      text-align: center;
+      display: none;
+    }
+    .save-banner.error {
+      background: #991b1b;
+      color: #fee2e2;
+    }
     .ctrl-check {
       display: inline-flex;
       align-items: center;
@@ -392,9 +414,13 @@
         <option value="topo">🌲 Topo Wandelkaart</option>
         <option value="clean">🧭 Strakke kaart (zonder achtergrond)</option>
       </select>
-      <button class="btn btn-primary" id="btn-print-pdf">🖨️ Opslaan als PDF / Printen</button>
+      <input type="text" id="toolbar-output-dir" class="ctrl-input" placeholder="Uitvoermap (bijv. certificaten)" title="Map waarin de losse PDF-bestanden worden opgeslagen" />
+      <button class="btn btn-primary" id="btn-save-disk-pdfs">💾 Sla PDF('s) op in map</button>
+      <button class="btn" id="btn-print-pdf">🖨️ Printen</button>
     </div>
   </div>
+
+  <div class="save-banner no-print" id="save-banner"></div>
 
   <div class="pages-wrap" id="pages-wrap">
     <div class="loading-msg">Certificaten en routekaarten worden voorbereid...</div>
@@ -476,10 +502,9 @@
     }
 
     function pickTileUrl(style, z, x, y) {
-      if (style === 'topo') {
-        return `https://tile.opentopomap.org/${z}/${x}/${y}.png`;
-      }
-      return `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
+      // Use same-origin server tile proxy so both OSM & OpenTopoMap export cleanly to PDF without CORS tainting!
+      const s = style === 'topo' ? 'topo' : 'osm';
+      return `/api/map-tile/${s}/${z}/${x}/${y}.png`;
     }
 
     async function renderRouteMap(canvas, route, groupPoints, mapStyle) {
@@ -911,6 +936,385 @@
       `;
     }
 
+    // ---------- High-DPI A4 Landscape Canvas Composer (for direct disk PDF saving!) ----------
+
+    function loadLogoImage(cert) {
+      if (!cert?.hasLogo) return Promise.resolve(null);
+      return new Promise((resolve) => {
+        const img = new Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => resolve(null);
+        img.src = `/api/logo?v=${cert.logoUpdatedAt || 1}`;
+      });
+    }
+
+    function drawRoundRect(ctx, x, y, w, h, r) {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.lineTo(x + w - r, y);
+      ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+      ctx.lineTo(x + w, y + h - r);
+      ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+      ctx.lineTo(x + r, y + h);
+      ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+      ctx.lineTo(x, y + r);
+      ctx.quadraticCurveTo(x, y, x + r, y);
+      ctx.closePath();
+    }
+
+    function fitText(ctx, text, maxWidth) {
+      const s = String(text ?? '');
+      if (ctx.measureText(s).width <= maxWidth) return s;
+      let out = s;
+      while (out.length > 1 && ctx.measureText(out + '…').width > maxWidth) {
+        out = out.slice(0, -1);
+      }
+      return out + '…';
+    }
+
+    function composeCertificateJpeg(item, mapCanvas, data, logoImg) {
+      // 212 DPI A4 Landscape (297mm x 210mm)
+      const W = 2480;
+      const H = 1754;
+      const c = document.createElement('canvas');
+      c.width = W;
+      c.height = H;
+      const ctx = c.getContext('2d');
+
+      const g = item.stats;
+      const cert = data.certificate || {};
+      const dateText =
+        cert.dateLabel ||
+        new Date(g.startedAt || data.generatedAt || Date.now()).toLocaleDateString('nl-NL', {
+          day: 'numeric',
+          month: 'long',
+          year: 'numeric',
+        });
+
+      // Warm ivory background
+      const grad = ctx.createLinearGradient(0, 0, 0, H);
+      grad.addColorStop(0, '#fffdf8');
+      grad.addColorStop(1, '#f4f8f1');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, W, H);
+
+      // Outer green border & inner gold border
+      drawRoundRect(ctx, 72, 72, W - 144, H - 144, 18);
+      ctx.lineWidth = 7;
+      ctx.strokeStyle = '#14532d';
+      ctx.stroke();
+
+      drawRoundRect(ctx, 98, 98, W - 196, H - 196, 12);
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#ca8a04';
+      ctx.stroke();
+
+      // Header area
+      const padL = 148;
+      const padR = W - 148;
+      let titleX = padL;
+
+      if (logoImg) {
+        const maxLogoH = 152;
+        const maxLogoW = 340;
+        const ratio = Math.min(maxLogoW / logoImg.naturalWidth, maxLogoH / logoImg.naturalHeight);
+        const lw = Math.round(logoImg.naturalWidth * ratio);
+        const lh = Math.round(logoImg.naturalHeight * ratio);
+        ctx.drawImage(logoImg, padL, 145 + (152 - lh) / 2, lw, lh);
+        titleX = padL + lw + 34;
+      } else {
+        // Built-in compass emblem
+        const cx = padL + 72;
+        const cy = 220;
+        ctx.beginPath(); ctx.arc(cx, cy, 62, 0, Math.PI * 2);
+        ctx.fillStyle = '#14532d'; ctx.fill();
+        ctx.lineWidth = 6; ctx.strokeStyle = '#ca8a04'; ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - 42); ctx.lineTo(cx + 13, cy + 4); ctx.lineTo(cx, cy - 4); ctx.lineTo(cx - 13, cy + 4);
+        ctx.closePath(); ctx.fillStyle = '#facc15'; ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(cx, cy + 42); ctx.lineTo(cx + 13, cy - 4); ctx.lineTo(cx, cy + 4); ctx.lineTo(cx - 13, cy - 4);
+        ctx.closePath(); ctx.fillStyle = '#ffffff'; ctx.fill();
+        titleX = padL + 168;
+      }
+
+      // Group Banner (top-right)
+      const banW = 580;
+      const banH = 152;
+      const banX = padR - banW;
+      const banY = 144;
+      drawRoundRect(ctx, banX, banY, banW, banH, 20);
+      ctx.fillStyle = '#14532d';
+      ctx.fill();
+      ctx.fillStyle = '#eab308';
+      ctx.fillRect(banX + 12, banY + banH - 8, banW - 24, 8);
+
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'top';
+      ctx.fillStyle = '#bbf7d0';
+      ctx.font = 'bold 22px "Segoe UI", Arial, sans-serif';
+      ctx.fillText('BEHAALD DOOR', banX + banW - 36, banY + 20);
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '900 48px "Segoe UI", Arial, sans-serif';
+      ctx.fillText(fitText(ctx, g.name, banW - 72), banX + banW - 36, banY + 52);
+
+      ctx.fillStyle = '#fde68a';
+      ctx.font = '600 24px "Segoe UI", Arial, sans-serif';
+      ctx.fillText(g.pointCount > 0 ? 'Heeft de hike volbracht!' : 'Deelnemende groep', banX + banW - 36, banY + 110);
+
+      // Header text (left)
+      const maxTitleW = banX - titleX - 30;
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#a16207';
+      ctx.font = '800 24px "Segoe UI", Arial, sans-serif';
+      ctx.fillText('H I K E   C E R T I F I C A A T', titleX, 152);
+
+      ctx.fillStyle = '#14532d';
+      ctx.font = '900 54px "Segoe UI", Arial, sans-serif';
+      ctx.fillText(fitText(ctx, data.hikeName || 'Scouting Hike', maxTitleW), titleX, 186);
+
+      ctx.fillStyle = '#475569';
+      ctx.font = '500 26px "Segoe UI", Arial, sans-serif';
+      const subLine = cert.subtitle ? `${cert.subtitle}  •  ${dateText}` : dateText;
+      ctx.fillText(fitText(ctx, subLine, maxTitleW), titleX, 254);
+
+      // Header divider
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(padL, 326); ctx.lineTo(padR, 326); ctx.stroke();
+
+      // Main 2-column content area
+      const bodyTop = 358;
+      const bodyBottom = H - 224;
+      const bodyH = bodyBottom - bodyTop;
+      const mapW = 1310;
+      const colGap = 48;
+      const statsX = padL + mapW + colGap;
+      const statsW = padR - statsX;
+
+      // Left: Route Map Canvas
+      ctx.save();
+      drawRoundRect(ctx, padL, bodyTop, mapW, bodyH, 18);
+      ctx.clip();
+      ctx.fillStyle = '#eef2e9';
+      ctx.fillRect(padL, bodyTop, mapW, bodyH);
+      if (mapCanvas) {
+        // Cover-fit mapCanvas cleanly into (mapW x bodyH)
+        const scale = Math.max(mapW / mapCanvas.width, bodyH / mapCanvas.height);
+        const dw = mapCanvas.width * scale;
+        const dh = mapCanvas.height * scale;
+        ctx.drawImage(mapCanvas, padL + (mapW - dw) / 2, bodyTop + (bodyH - dh) / 2, dw, dh);
+      }
+      ctx.restore();
+      drawRoundRect(ctx, padL, bodyTop, mapW, bodyH, 18);
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 3.5;
+      ctx.stroke();
+
+      // Right: 6 KPI Cards (2 x 3)
+      const onRoutePct = Math.max(0, Math.min(100, Math.round((100 - (g.offRoutePct || 0)) * 10) / 10));
+      const startEndStr = g.startedAt && g.lastSeenMs ? `${fmtTime(g.startedAt)} → ${fmtTime(g.lastSeenMs)}` : '—';
+      const kpis = [
+        { label: 'GELOPEN AFSTAND', val: fmtKm(g.walkedDistM), sub: data.route ? `Route: ${fmtKm(data.route.totalDistM)} (${g.routeProgressPct}%)` : `${g.pointCount} punten`, accent: '#15803d' },
+        { label: 'TOTALE LOOPTIJD', val: fmtDur(g.totalDurationSec), sub: `Bewegend: ${fmtDur(g.movingDurationSec)}`, accent: '#ca8a04' },
+        { label: 'GEM. SNELHEID', val: `${String(g.avgSpeedKmh).replace('.', ',')} km/u`, sub: `Bewegend: ${String(g.movingSpeedKmh).replace('.', ',')} km/u`, accent: '#2563eb' },
+        { label: 'OP DE ROUTE', val: `${String(onRoutePct).replace('.', ',')}%`, sub: `Max. afwijking: ${g.maxDistToRouteM} m`, accent: '#15803d' },
+        { label: 'POSTEN BEZOCHT', val: `${g.checkpointsVisitedCount} / ${g.totalCheckpointsCount}`, sub: `Status: ${g.statusLabel}`, accent: '#ca8a04' },
+        { label: 'START → EIND', val: startEndStr, sub: `Groep-ID: ${g.id}`, accent: '#2563eb' },
+      ];
+
+      const cardGap = 22;
+      const cardW = (statsW - cardGap) / 2;
+      const cardH = 148;
+      kpis.forEach((k, i) => {
+        const col = i % 2;
+        const row = Math.floor(i / 2);
+        const x = statsX + col * (cardW + cardGap);
+        const y = bodyTop + row * (cardH + cardGap);
+
+        drawRoundRect(ctx, x, y, cardW, cardH, 14);
+        ctx.fillStyle = '#ffffff';
+        ctx.fill();
+        ctx.strokeStyle = '#d1d5db';
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+
+        ctx.fillStyle = k.accent;
+        ctx.fillRect(x + 2, y + 10, 9, cardH - 20);
+
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#64748b';
+        ctx.font = 'bold 20px "Segoe UI", Arial, sans-serif';
+        ctx.fillText(k.label, x + 26, y + 18);
+
+        ctx.fillStyle = '#0f172a';
+        ctx.font = '900 38px "Segoe UI", Arial, sans-serif';
+        ctx.fillText(fitText(ctx, k.val, cardW - 42), x + 26, y + 50);
+
+        ctx.fillStyle = '#64748b';
+        ctx.font = '500 20px "Segoe UI", Arial, sans-serif';
+        ctx.fillText(fitText(ctx, k.sub, cardW - 42), x + 26, y + 104);
+      });
+
+      // Right Bottom: Posts Table
+      const postsY = bodyTop + 3 * (cardH + cardGap) + 6;
+      const postsH = bodyBottom - postsY;
+      drawRoundRect(ctx, statsX, postsY, statsW, postsH, 14);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+      ctx.strokeStyle = '#d1d5db';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      ctx.fillStyle = '#14532d';
+      ctx.font = '800 23px "Segoe UI", Arial, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText('POSTEN & ETAPPETIJDEN', statsX + 26, postsY + 22);
+      ctx.textAlign = 'right';
+      ctx.fillText(`${g.checkpointsVisitedCount}/${g.totalCheckpointsCount}`, statsX + statsW - 26, postsY + 22);
+
+      const cps = (g.checkpoints || []).slice(0, 9);
+      if (cps.length === 0) {
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#64748b';
+        ctx.font = '500 22px "Segoe UI", Arial, sans-serif';
+        ctx.fillText('Geen losse posten (<wpt>) in het GPX-bestand.', statsX + 26, postsY + 74);
+      } else {
+        const colNameX = statsX + 26;
+        const colArrX = statsX + statsW - 300;
+        const colLegX = statsX + statsW - 155;
+        const colOkX = statsX + statsW - 26;
+
+        let ry = postsY + 62;
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#64748b';
+        ctx.font = 'bold 19px "Segoe UI", Arial, sans-serif';
+        ctx.fillText('Post', colNameX, ry);
+        ctx.fillText('Aankomst', colArrX, ry);
+        ctx.fillText('Etappe', colLegX, ry);
+        ctx.textAlign = 'right';
+        ctx.fillText('Status', colOkX, ry);
+
+        ry += 28;
+        ctx.strokeStyle = '#e2e8f0';
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(statsX + 22, ry); ctx.lineTo(statsX + statsW - 22, ry); ctx.stroke();
+
+        const availH = postsY + postsH - ry - 18;
+        const rowStep = Math.min(54, Math.max(36, Math.floor(availH / cps.length)));
+        ry += 12;
+
+        for (const cp of cps) {
+          ctx.textAlign = 'left';
+          ctx.fillStyle = '#0f172a';
+          ctx.font = 'bold 21px "Segoe UI", Arial, sans-serif';
+          ctx.fillText(fitText(ctx, cp.postName, colArrX - colNameX - 18), colNameX, ry);
+
+          ctx.fillStyle = '#334155';
+          ctx.font = '500 21px "Segoe UI", Arial, sans-serif';
+          ctx.fillText(cp.visited ? fmtTime(cp.arrivedAt) : '—', colArrX, ry);
+          ctx.fillText(cp.visited && cp.legSec != null ? fmtDur(cp.legSec) : '—', colLegX, ry);
+
+          ctx.textAlign = 'right';
+          ctx.fillStyle = cp.visited ? '#15803d' : '#94a3b8';
+          ctx.font = 'bold 21px "Segoe UI", Arial, sans-serif';
+          ctx.fillText(cp.visited ? 'Behaald' : '—', colOkX, ry);
+
+          ry += rowStep;
+        }
+      }
+
+      // Footer
+      const footY = H - 184;
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.moveTo(padL, footY); ctx.lineTo(padR, footY); ctx.stroke();
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#475569';
+      ctx.font = 'bold 24px "Segoe UI", Arial, sans-serif';
+      ctx.fillText(`${data.hikeName || 'Scouting Hike'}  —  ${dateText}`, padL, footY + 36);
+
+      // Signature line (bottom-right)
+      const sigW = 480;
+      const sigX = padR - sigW;
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath(); ctx.moveTo(sigX, footY + 34); ctx.lineTo(padR, footY + 34); ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#64748b';
+      ctx.font = '600 22px "Segoe UI", Arial, sans-serif';
+      ctx.fillText(cert.footer || 'Uitgereikt door de Hike-leiding', sigX + sigW / 2, footY + 46);
+
+      return c.toDataURL('image/jpeg', 0.92);
+    }
+
+    let renderedItems = [];
+
+    async function saveAllVisiblePdfsToDisk() {
+      const btn = document.getElementById('btn-save-disk-pdfs');
+      const banner = document.getElementById('save-banner');
+      if (!certData || renderedItems.length === 0) return;
+
+      const outputDir = document.getElementById('toolbar-output-dir').value.trim() || certData.certificate?.outputDir || 'certificaten';
+
+      btn.disabled = true;
+      banner.className = 'save-banner no-print';
+      banner.style.display = 'block';
+      banner.textContent = `⏳ PDF-bestanden aanmaken en opslaan (0/${renderedItems.length})...`;
+
+      try {
+        // Persist updated outputDir if user changed it in toolbar
+        if (outputDir !== (certData.certificate?.outputDir || 'certificaten')) {
+          await fetch('/api/certificate', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ outputDir }),
+          });
+          certData.certificate.outputDir = outputDir;
+        }
+
+        const logoImg = await loadLogoImage(certData.certificate);
+        let savedDir = outputDir;
+        let savedCount = 0;
+
+        for (let i = 0; i < renderedItems.length; i++) {
+          const item = renderedItems[i];
+          const mapCanvas = document.getElementById(`cert-canvas-${i}`);
+          const jpegDataUrl = composeCertificateJpeg(item, mapCanvas, certData, logoImg);
+
+          const res = await fetch('/api/certificates/save-pdf', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              groupId: item.stats.id,
+              groupName: item.stats.name,
+              jpegDataUrl,
+              outputDir,
+            }),
+          });
+          const result = await res.json();
+          if (!res.ok || !result.ok) {
+            throw new Error(result.error || 'Kon PDF niet opslaan.');
+          }
+          savedDir = result.outputDir;
+          savedCount += 1;
+          banner.textContent = `⏳ PDF-bestanden opslaan (${savedCount}/${renderedItems.length})...`;
+        }
+
+        banner.textContent = `✅ ${savedCount} PDF-bestand${savedCount === 1 ? '' : 'en'} opgeslagen in: ${savedDir}`;
+      } catch (err) {
+        banner.className = 'save-banner error no-print';
+        banner.textContent = `❌ Fout bij opslaan van PDF: ${err.message}`;
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
     async function renderAll() {
       const wrap = document.getElementById('pages-wrap');
       const statusEl = document.getElementById('toolbar-status');
@@ -922,6 +1326,7 @@
         const active = items.filter((it) => it.stats.pointCount > 0);
         if (active.length > 0) items = active;
       }
+      renderedItems = items;
 
       if (items.length === 0) {
         wrap.innerHTML = '<div class="loading-msg">Geen groepen gevonden om certificaten voor te maken.</div>';
@@ -932,9 +1337,11 @@
         const gName = items[0].stats.name;
         document.title = `Certificaat - ${gName} - ${certData.hikeName || 'Hike'}`;
         document.getElementById('toolbar-title').textContent = `🏅 Certificaat: ${gName}`;
+        document.getElementById('btn-save-disk-pdfs').textContent = '💾 Sla PDF op in map';
       } else {
         document.title = `Alle Certificaten - ${certData.hikeName || 'Hike'}`;
         document.getElementById('toolbar-title').textContent = `🏅 Certificatenbundel (${items.length} groepen)`;
+        document.getElementById('btn-save-disk-pdfs').textContent = `💾 Sla alle ${items.length} PDF's op in map`;
       }
 
       wrap.innerHTML = items.map((it, idx) => buildCertificateHtml(it, idx, certData)).join('');
@@ -948,7 +1355,7 @@
         statusEl.textContent = `Kaarten tekenen (${i + 1}/${items.length})...`;
       }
 
-      statusEl.textContent = `✅ Klaar! (${items.length} A4-pagina${items.length === 1 ? '' : "'s"} — kies "Opslaan als PDF" in het printvenster)`;
+      statusEl.textContent = `✅ Klaar! (${items.length} A4-pagina${items.length === 1 ? '' : "'s"})`;
     }
 
     async function boot() {
@@ -973,6 +1380,7 @@
         }
         if (!res.ok) throw new Error('Kon certificaatdata niet laden.');
         certData = await res.json();
+        document.getElementById('toolbar-output-dir').value = certData.certificate?.outputDir || 'certificaten';
         await renderAll();
       } catch (err) {
         document.getElementById('pages-wrap').innerHTML = `<div class="loading-msg">Fout: ${esc(err.message)}</div>`;
@@ -981,6 +1389,7 @@
 
     document.addEventListener('DOMContentLoaded', () => {
       document.getElementById('btn-print-pdf').addEventListener('click', () => window.print());
+      document.getElementById('btn-save-disk-pdfs').addEventListener('click', saveAllVisiblePdfsToDisk);
       document.getElementById('map-style-select').addEventListener('change', () => {
         if (certData) renderAll();
       });

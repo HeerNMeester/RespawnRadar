@@ -75,6 +75,7 @@ class HikeStore {
         subtitle: '',
         footer: 'Uitgereikt door de Hike-leiding',
         dateLabel: '',
+        outputDir: 'certificaten',
         logoDataUrl: '',
         logoUpdatedAt: 0,
       },
@@ -407,6 +408,10 @@ class HikeStore {
     if (typeof certInput.subtitle === 'string') next.subtitle = certInput.subtitle.trim().slice(0, 140);
     if (typeof certInput.footer === 'string') next.footer = certInput.footer.trim().slice(0, 160);
     if (typeof certInput.dateLabel === 'string') next.dateLabel = certInput.dateLabel.trim().slice(0, 60);
+    if (typeof certInput.outputDir === 'string') {
+      const dir = certInput.outputDir.trim().slice(0, 260);
+      next.outputDir = dir || 'certificaten';
+    }
 
     if (typeof certInput.logoDataUrl === 'string') {
       const trimmed = certInput.logoDataUrl.trim();
@@ -561,6 +566,7 @@ function normalizeCertificate(cert) {
     subtitle: '',
     footer: 'Uitgereikt door de Hike-leiding',
     dateLabel: '',
+    outputDir: 'certificaten',
     logoDataUrl: '',
     logoUpdatedAt: 0,
   };
@@ -569,6 +575,7 @@ function normalizeCertificate(cert) {
     subtitle: typeof cert.subtitle === 'string' ? cert.subtitle : '',
     footer: typeof cert.footer === 'string' ? cert.footer : defaults.footer,
     dateLabel: typeof cert.dateLabel === 'string' ? cert.dateLabel : '',
+    outputDir: typeof cert.outputDir === 'string' && cert.outputDir.trim() ? cert.outputDir.trim() : defaults.outputDir,
     logoDataUrl: typeof cert.logoDataUrl === 'string' ? cert.logoDataUrl : '',
     logoUpdatedAt: Number(cert.logoUpdatedAt) || 0,
   };

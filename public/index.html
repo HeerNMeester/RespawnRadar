@@ -341,9 +341,15 @@
                 </div>
               </div>
 
+              <div class="form-row">
+                <label for="cert-output-dir">📁 Uitvoermap voor losse PDF-bestanden (relatief of volledig pad)</label>
+                <input type="text" id="cert-output-dir" placeholder="certificaten (of bijv. D:\RSW\Certificaten)" />
+                <span class="muted" id="cert-resolved-dir" style="font-size:11.5px;"></span>
+              </div>
+
               <div style="display:flex;gap:8px;flex-wrap:wrap;">
                 <button class="btn btn-primary btn-sm" id="btn-save-cert">💾 Certificaat-instellingen opslaan</button>
-                <a class="btn btn-sm" href="/certificaten" target="_blank">🏅 Alle Certificaten openen (PDF)</a>
+                <a class="btn btn-sm" href="/certificaten" target="_blank">🏅 Alle Certificaten openen / opslaan (PDF)</a>
               </div>
             </div>
           </div>

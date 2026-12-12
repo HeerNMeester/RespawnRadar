@@ -1,5 +1,6 @@
-# Lokale hike-data (routes, GPS-punten, backups) niet meepushen naar GitHub
+# Lokale hike-data (routes, GPS-punten, backups, gegenereerde certificaten) niet meepushen naar GitHub
 data/
+certificaten/
 *.ndjson
 hike-backup-*.json
 

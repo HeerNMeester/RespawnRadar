@@ -891,6 +891,7 @@ function renderSetupView() {
     document.getElementById('cert-subtitle').value = appState.certificate?.subtitle || '';
     document.getElementById('cert-date').value = appState.certificate?.dateLabel || '';
     document.getElementById('cert-footer').value = appState.certificate?.footer || 'Uitgereikt door de Hike-leiding';
+    document.getElementById('cert-output-dir').value = appState.certificate?.outputDir || 'certificaten';
     document.getElementById('groups-textarea').value = (appState.groups || [])
       .map((g) => `${g.id};${g.name}`)
       .join('\n');
@@ -912,6 +913,11 @@ function renderSetupView() {
       certLogoPrev.innerHTML = '<span class="muted" style="font-size:11px;text-align:center;padding:4px;">Geen logo</span>';
       if (btnRemoveLogo) btnRemoveLogo.style.display = 'none';
     }
+  }
+
+  const resolvedDirEl = document.getElementById('cert-resolved-dir');
+  if (resolvedDirEl && appState.certificate?.resolvedOutputDir) {
+    resolvedDirEl.innerHTML = `PDF-bestanden worden opgeslagen in: <code>${escapeHtml(appState.certificate.resolvedOutputDir)}</code>`;
   }
 
   const winBox = document.getElementById('window-status-box');
@@ -1366,6 +1372,7 @@ function wireEvents() {
           subtitle: document.getElementById('cert-subtitle').value,
           dateLabel: document.getElementById('cert-date').value,
           footer: document.getElementById('cert-footer').value,
+          outputDir: document.getElementById('cert-output-dir').value,
         }),
       });
       showToast('Certificaat-instellingen opgeslagen!', 'success');
